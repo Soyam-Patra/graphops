@@ -631,11 +631,11 @@
           <button class="btn btn-secondary btn-sm" onclick="showRepoListView()">&larr; Repositories</button>
           <div style="font-size: 18px; font-weight: 700; color: var(--text);" id="detail-repo-name">Soyam-Patra/graphops</div>
           <span class="badge badge-subtle" id="detail-repo-branch">main</span>
-          <span class="badge badge-success" id="detail-sync-badge">FalkorDB Synchronized</span>
+          <span class="badge badge-subtle" id="detail-sync-badge">Checking status...</span>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
-          <button class="btn btn-secondary btn-sm" onclick="resyncCodebaseGraph()">↻ Re-index Codebase</button>
-          <span style="font-size: 12px; color: var(--text-muted);" id="detail-last-rev">Revision: git 0296410</span>
+          <button id="btn-resync-codebase" class="btn btn-secondary btn-sm" onclick="resyncCodebaseGraph(event)">↻ Re-index Codebase</button>
+          <span style="font-size: 12px; color: var(--text-muted);" id="detail-last-rev">Revision: —</span>
         </div>
       </div>
 
@@ -643,7 +643,7 @@
       <div class="secondary-nav">
         <button id="sec-tab-overview" class="sec-tab-btn active" onclick="switchDetailTab('overview')">📊 Overview & Health</button>
         <button id="sec-tab-graph" class="sec-tab-btn" onclick="switchDetailTab('graph')">🕸️ Dependency Graph</button>
-        <button id="sec-tab-incidents" class="sec-tab-btn" onclick="switchDetailTab('incidents')">🚨 CI Incidents (<span id="active-inc-count">1</span>)</button>
+        <button id="sec-tab-incidents" class="sec-tab-btn" onclick="switchDetailTab('incidents')">🚨 CI Incidents (<span id="active-inc-count">0</span>)</button>
         <button id="sec-tab-dossier" class="sec-tab-btn" onclick="switchDetailTab('dossier')">🔍 Incident Dossier & Recovery</button>
         <button id="sec-tab-audit" class="sec-tab-btn" onclick="switchDetailTab('audit')">📋 Activity & Audit Trail</button>
       </div>
@@ -653,19 +653,19 @@
         <div class="grid-4" style="margin-bottom: 20px;">
           <div class="kpi-tile">
             <div class="kpi-label">Indexed Functions</div>
-            <div class="kpi-value" id="kpi-functions">104</div>
+            <div class="kpi-value" id="kpi-functions">—</div>
           </div>
           <div class="kpi-tile">
             <div class="kpi-label">Call Dependencies</div>
-            <div class="kpi-value" id="kpi-calls">754</div>
+            <div class="kpi-value" id="kpi-calls">—</div>
           </div>
           <div class="kpi-tile">
             <div class="kpi-label">Files Ingested</div>
-            <div class="kpi-value" id="kpi-files">12</div>
+            <div class="kpi-value" id="kpi-files">—</div>
           </div>
           <div class="kpi-tile">
             <div class="kpi-label">Active CI Incidents</div>
-            <div class="kpi-value" id="kpi-incidents" style="color: var(--danger);">1</div>
+            <div class="kpi-value" id="kpi-incidents" style="color: var(--danger);">—</div>
           </div>
         </div>
 
@@ -1113,7 +1113,68 @@
     let visNetwork = null;
     let allGraphNodes = [];
     let currentMonitoredRepo = 'Soyam-Patra/graphops';
+    let currentMonitoredRepoUrl = '';
     let pendingRevertData = null;
+
+    function updateFalkorDBStatusPill(isOnline, errorMsg = '') {
+      const pill = document.getElementById('falkordb-status-pill');
+      const badge = document.getElementById('detail-sync-badge');
+      if (pill) {
+        if (isOnline) {
+          pill.innerHTML = `<span class="status-dot online"></span><span>FalkorDB Online</span>`;
+          pill.title = 'Keyspaces: codebase_graph, agent_memory_swarm, company_brain';
+        } else {
+          pill.innerHTML = `<span class="status-dot error"></span><span>FalkorDB Offline (AST Fallback)</span>`;
+          pill.title = errorMsg || 'FalkorDB connection unavailable; using live AST parser snapshot';
+        }
+      }
+      if (badge) {
+        if (isOnline) {
+          badge.className = 'badge badge-success';
+          badge.innerText = 'FalkorDB Synchronized';
+        } else {
+          badge.className = 'badge badge-warning';
+          badge.innerText = 'Live AST Parsed (DB Offline)';
+        }
+      }
+    }
+
+    function applyOverviewData(data) {
+      if (!data) return;
+      const isDbOnline = data.falkordb_online !== false && data.status !== 'ERROR';
+      updateFalkorDBStatusPill(isDbOnline, data.falkordb_error || data.error || '');
+
+      if (data.metrics) {
+        document.getElementById('kpi-functions').innerText = data.metrics.total_functions ?? 0;
+        document.getElementById('kpi-calls').innerText = data.metrics.total_calls ?? 0;
+        document.getElementById('kpi-files').innerText = data.metrics.total_files ?? 0;
+        document.getElementById('kpi-incidents').innerText = data.metrics.active_incidents ?? 0;
+        document.getElementById('active-inc-count').innerText = data.metrics.active_incidents ?? 0;
+        document.getElementById('detail-last-rev').innerText = `Revision: git ${data.indexed_revision || 'HEAD'}`;
+
+        const bnContainer = document.getElementById('bottlenecks-list-container');
+        if (data.critical_bottlenecks && data.critical_bottlenecks.length > 0) {
+          bnContainer.innerHTML = data.critical_bottlenecks.slice(0, 4).map(b => `
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--surface-subtle); border-radius: var(--radius-sm); font-size: 12px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-family: var(--font-mono); font-weight: 600;">${b.function_name}</span>
+                <span style="color: var(--text-muted); font-size: 11px;">(${b.file || 'src'})</span>
+              </div>
+              <span class="badge badge-subtle">in-degree: ${b.in_degree || b.callers_count || 1}</span>
+            </div>
+          `).join('');
+        } else {
+          bnContainer.innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">No multi-caller function bottlenecks detected in this repository.</div>`;
+        }
+      } else if (data.status === 'ERROR') {
+        document.getElementById('kpi-functions').innerText = '—';
+        document.getElementById('kpi-calls').innerText = '—';
+        document.getElementById('kpi-files').innerText = '—';
+        document.getElementById('kpi-incidents').innerText = '—';
+        document.getElementById('detail-last-rev').innerText = 'Revision: Unavailable';
+        document.getElementById('bottlenecks-list-container').innerHTML = `<div style="padding: 14px; background: var(--danger-soft); border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px;"><b>Backend Error:</b> ${data.error || 'Failed to load repository metrics'}</div>`;
+      }
+    }
 
     // Toast Notification helper
     function showToast(msg, isError = false) {
@@ -1181,13 +1242,37 @@
       document.getElementById('view-codebase-detail').style.display = 'none';
     }
 
-    function showCodebaseDetailView(repoName = 'Soyam-Patra/graphops') {
+    function showCodebaseDetailView(repoName = 'Soyam-Patra/graphops', repoUrl = '', skipInitialFetch = false) {
       currentMonitoredRepo = repoName;
+      if (repoUrl !== undefined) currentMonitoredRepoUrl = repoUrl;
       document.getElementById('detail-repo-name').innerText = repoName;
       document.getElementById('view-repo-list').style.display = 'none';
       document.getElementById('view-codebase-detail').style.display = 'block';
+
+      // Clear previous repo's stale metrics & canvas while loading
+      document.getElementById('kpi-functions').innerText = '...';
+      document.getElementById('kpi-calls').innerText = '...';
+      document.getElementById('kpi-files').innerText = '...';
+      document.getElementById('kpi-incidents').innerText = '...';
+      document.getElementById('detail-last-rev').innerText = 'Revision: Syncing...';
+      document.getElementById('bottlenecks-list-container').innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">Analyzing AST & call graph for ${repoName}...</div>`;
+      const syncBadge = document.getElementById('detail-sync-badge');
+      if (syncBadge) {
+        syncBadge.className = 'badge badge-subtle';
+        syncBadge.innerText = 'Syncing Repository...';
+      }
+      if (visNetwork) {
+        visNetwork.destroy();
+        visNetwork = null;
+      }
+      allGraphNodes = [];
+      const canvas = document.getElementById('topology-canvas');
+      if (canvas) canvas.innerHTML = '';
+
       switchDetailTab('overview');
-      loadCodebaseOverview();
+      if (!skipInitialFetch) {
+        loadCodebaseOverview();
+      }
     }
 
     function toggleIngestDrawer() {
@@ -1265,12 +1350,12 @@
     }
 
     function inspectRepo(name, url) {
-      // 1. Instantly navigate to Codebase Detail View
-      showCodebaseDetailView(name);
+      // 1. Instantly navigate to Codebase Detail View (skip initial overview fetch if cloning/parsing a repo URL)
+      showCodebaseDetailView(name, url || '', Boolean(url));
 
-      // 2. If a Git clone URL is present, start continuous monitoring in the background
+      // 2. If a Git clone URL is present, parse & monitor it and then populate real metrics/graph
       if (url) {
-        showToast(`Syncing & monitoring ${name} in background...`);
+        showToast(`Fetching & parsing AST for ${name}...`);
         fetch('/api/github/monitor-repo', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -1279,12 +1364,28 @@
         .then(res => res.json())
         .then(data => {
           if (data.status === 'SUCCESS') {
-            showToast(`✓ Codebase ${name} synchronized with FalkorDB!`);
-            loadCodebaseOverview();
+            if (data.overview) {
+              data.overview.falkordb_online = data.falkordb_online;
+              data.overview.falkordb_error = data.falkordb_error;
+              applyOverviewData(data.overview);
+            } else {
+              loadCodebaseOverview();
+            }
+            if (currentDetailTab === 'graph') {
+              loadCodebaseGraph();
+            }
+            showToast(data.falkordb_online !== false
+              ? `✓ ${name} indexed into FalkorDB!`
+              : `✓ ${name} parsed (${data.monitored_repo?.files_count || 0} files, ${data.monitored_repo?.functions_count || 0} functions)`);
+          } else {
+            const errMsg = data.message || data.error || 'Repository monitoring failed';
+            showToast(`Failed to inspect ${name}: ${errMsg}`, true);
+            applyOverviewData({ status: 'ERROR', error: errMsg, falkordb_online: false });
           }
         })
         .catch(err => {
-          console.warn('Background repo monitoring note:', err);
+          showToast(`Network error inspecting ${name}: ${err.message}`, true);
+          applyOverviewData({ status: 'ERROR', error: err.message, falkordb_online: false });
         });
       }
     }
@@ -1292,18 +1393,29 @@
     async function ingestDirectPath() {
       const pathVal = document.getElementById('direct-repo-input').value.trim();
       showToast(`Ingesting repository AST: ${pathVal}...`);
-      const res = await fetch('/api/codebase/scan', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ repo_path: pathVal })
-      });
-      const data = await res.json();
-      if (data.status === 'SUCCESS') {
-        showToast(`Indexed ${data.parsed_summary.functions} functions & ${data.parsed_summary.calls} calls!`);
-        toggleIngestDrawer();
-        showCodebaseDetailView(data.repository || 'graphops');
-      } else {
-        showToast('Ingest error: ' + (data.error || 'Failed'), true);
+      try {
+        const res = await fetch('/api/codebase/scan', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ repo_path: pathVal })
+        });
+        const data = await res.json();
+        if (data.status === 'SUCCESS') {
+          showToast(`Indexed ${data.parsed_summary.functions} functions & ${data.parsed_summary.calls} calls!`);
+          toggleIngestDrawer();
+          showCodebaseDetailView(data.repository || 'graphops', pathVal, true);
+          if (data.overview) {
+            data.overview.falkordb_online = data.falkordb_online;
+            data.overview.falkordb_error = data.falkordb_error;
+            applyOverviewData(data.overview);
+          } else {
+            loadCodebaseOverview();
+          }
+        } else {
+          showToast('Ingest error: ' + (data.error || 'Failed'), true);
+        }
+      } catch (e) {
+        showToast('Ingest network error: ' + e.message, true);
       }
     }
 
@@ -1364,41 +1476,54 @@
       try {
         const res = await fetch('/api/codebase/overview');
         const data = await res.json();
-        if (data.status === 'ONLINE' && data.metrics) {
-          document.getElementById('kpi-functions').innerText = data.metrics.total_functions;
-          document.getElementById('kpi-calls').innerText = data.metrics.total_calls;
-          document.getElementById('kpi-files').innerText = data.metrics.total_files;
-          document.getElementById('kpi-incidents').innerText = data.metrics.active_incidents;
-          document.getElementById('active-inc-count').innerText = data.metrics.active_incidents;
-          document.getElementById('detail-last-rev').innerText = `Revision: git ${data.indexed_revision}`;
-
-          const bnContainer = document.getElementById('bottlenecks-list-container');
-          if (data.critical_bottlenecks && data.critical_bottlenecks.length > 0) {
-            bnContainer.innerHTML = data.critical_bottlenecks.slice(0, 4).map(b => `
-              <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--surface-subtle); border-radius: var(--radius-sm); font-size: 12px;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-family: var(--font-mono); font-weight: 600;">${b.function_name}</span>
-                  <span style="color: var(--text-muted); font-size: 11px;">(${b.file || 'src'})</span>
-                </div>
-                <span class="badge badge-subtle">in-degree: ${b.in_degree || b.callers_count || 1}</span>
-              </div>
-            `).join('');
-          }
-        }
+        applyOverviewData(data);
       } catch (e) {
         console.error('Overview load error:', e);
+        applyOverviewData({ status: 'ERROR', error: e.message, falkordb_online: false });
       }
     }
 
-    async function resyncCodebaseGraph() {
-      showToast('Re-indexing codebase AST into FalkorDB...');
-      await fetch('/api/codebase/scan', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ repo_path: '.' })
-      });
-      loadCodebaseOverview();
-      showToast('✓ Codebase graph synchronized with FalkorDB');
+    async function resyncCodebaseGraph(evt) {
+      const btn = evt ? evt.currentTarget : document.getElementById('btn-resync-codebase');
+      setButtonLoading(btn, true, '↻ Re-indexing...');
+      showToast(`Re-indexing ${currentMonitoredRepo || 'codebase'} AST...`);
+      try {
+        let data;
+        if (currentMonitoredRepoUrl) {
+          const res = await fetch('/api/github/monitor-repo', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ repo_url: currentMonitoredRepoUrl, repo_name: currentMonitoredRepo })
+          });
+          data = await res.json();
+        } else {
+          const res = await fetch('/api/codebase/scan', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ repo_path: '.' })
+          });
+          data = await res.json();
+        }
+        if (data.status === 'SUCCESS') {
+          if (data.overview) {
+            data.overview.falkordb_online = data.falkordb_online;
+            data.overview.falkordb_error = data.falkordb_error;
+            applyOverviewData(data.overview);
+          } else {
+            await loadCodebaseOverview();
+          }
+          if (currentDetailTab === 'graph') {
+            await loadCodebaseGraph();
+          }
+          showToast(`✓ ${currentMonitoredRepo} synchronized!`);
+        } else {
+          showToast('Re-index failed: ' + (data.message || data.error || 'Error'), true);
+        }
+      } catch (e) {
+        showToast('Re-index network error: ' + e.message, true);
+      } finally {
+        setButtonLoading(btn, false);
+      }
     }
 
     async function loadCodebaseGraph() {

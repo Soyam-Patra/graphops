@@ -341,22 +341,222 @@ class RevertTicketRequest(BaseModel):
     function_name: str
     error_symptom: str = "Regression or incident detected in downstream service"
 
+def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Optional[str] = None, repo_url: Optional[str] = None) -> Dict[str, Any]:
+    """Builds overview metrics, bottlenecks, and Vis.js graph nodes/edges from CodebaseParser output."""
+    repo_name = repo_name_override or data.get("repository") or "repository"
+    files = data.get("files", [])
+    functions = data.get("functions", [])
+    calls = data.get("calls", [])
+    commits = data.get("commits", [])
+
+    # Compute in-degree bottlenecks from parsed calls
+    func_by_name: Dict[str, Dict[str, Any]] = {}
+    for fn in functions:
+        func_by_name.setdefault(fn["name"], fn)
+
+    in_degree: Dict[str, int] = {}
+    for c in calls:
+        callee = c.get("callee_name")
+        if callee in func_by_name:
+            in_degree[callee] = in_degree.get(callee, 0) + 1
+
+    sorted_bn = sorted(in_degree.items(), key=lambda x: x[1], reverse=True)[:4]
+    bottlenecks = [
+        {
+            "function_name": name,
+            "file": func_by_name[name].get("file", "src"),
+            "in_degree": deg
+        }
+        for name, deg in sorted_bn
+    ]
+
+    latest_c = commits[0] if commits else {}
+    latest_commit = {
+        "sha": latest_c.get("sha") or "HEAD",
+        "message": latest_c.get("message") or "Repository parsed",
+        "date": latest_c.get("date") or "Recently indexed"
+    }
+
+    overview = {
+        "status": "ONLINE",
+        "repository": repo_name,
+        "branch": "main",
+        "last_synced": "Parsed from repository",
+        "indexed_revision": latest_commit["sha"][:7],
+        "latest_commit": latest_commit,
+        "metrics": {
+            "total_functions": len(functions),
+            "total_files": len(files),
+            "total_calls": len(calls),
+            "total_commits": len(commits),
+            "active_incidents": 0
+        },
+        "critical_bottlenecks": bottlenecks
+    }
+
+    # Build Vis.js graph (capped for responsive rendering)
+    color_map = {
+        "Function": {"background": "#8b5cf6", "border": "#a78bfa", "highlight": "#c084fc"},
+        "File": {"background": "#0284c7", "border": "#38bdf8", "highlight": "#0ea5e9"},
+        "Commit": {"background": "#ea580c", "border": "#fb923c", "highlight": "#f97316"},
+        "Engineer": {"background": "#059669", "border": "#34d399", "highlight": "#10b981"},
+        "Repository": {"background": "#db2777", "border": "#f472b6", "highlight": "#f43f5e"}
+    }
+    nodes = []
+    edges = []
+
+    repo_nid = f"repo::{repo_name}"
+    nodes.append({
+        "id": repo_nid,
+        "label": repo_name,
+        "group": "Repository",
+        "title": f"Type: Repository\nname: {repo_name}",
+        "color": color_map["Repository"],
+        "shape": "diamond",
+        "size": 22,
+        "font": {"color": "#ffffff", "face": "JetBrains Mono, monospace", "size": 11}
+    })
+
+    files_subset = files[:40]
+    file_paths = {f.get("path", "") for f in files_subset if f.get("path")}
+    for f in files_subset:
+        fpath = f.get("path", "unknown")
+        fname = f.get("name") or os.path.basename(fpath) or fpath
+        fnid = f"file::{fpath}"
+        nodes.append({
+            "id": fnid,
+            "label": fname,
+            "group": "File",
+            "title": f"Type: File\npath: {fpath}\nloc: {f.get('lines_of_code', 0)}",
+            "color": color_map["File"],
+            "shape": "box",
+            "size": 15,
+            "font": {"color": "#ffffff", "face": "JetBrains Mono, monospace", "size": 11}
+        })
+        edges.append({
+            "from": repo_nid, "to": fnid, "label": "CONTAINS",
+            "color": {"color": "#64748b", "highlight": "#c084fc"}, "arrows": "to",
+            "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
+        })
+
+    funcs_subset = [fn for fn in functions if not fn.get("file") or fn.get("file") in file_paths][:120]
+    func_ids = {fn.get("id") for fn in funcs_subset if fn.get("id")}
+    func_name_to_id = {}
+    for fn in funcs_subset:
+        fn_id = fn.get("id") or f"func::{fn.get('name', 'unknown')}"
+        fn_name = fn.get("name", "unknown")
+        fn_file = fn.get("file", "")
+        fn_line = fn.get("start_line", 1)
+        func_name_to_id.setdefault(fn_name, fn_id)
+        nodes.append({
+            "id": fn_id,
+            "label": fn_name,
+            "group": "Function",
+            "title": f"Type: Function\nname: {fn_name}\nfile: {fn_file}\nline: {fn_line}",
+            "color": color_map["Function"],
+            "shape": "dot",
+            "size": 22,
+            "font": {"color": "#ffffff", "face": "JetBrains Mono, monospace", "size": 11}
+        })
+        if fn_file:
+            edges.append({
+                "from": f"file::{fn_file}", "to": fn_id, "label": "DEFINES",
+                "color": {"color": "#38bdf8", "highlight": "#c084fc"}, "arrows": "to",
+                "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
+            })
+
+    seen_calls = set()
+    for c in calls:
+        cid = c.get("caller_func")
+        callee_id = func_name_to_id.get(c.get("callee_name"))
+        if cid in func_ids and callee_id and cid != callee_id and (cid, callee_id) not in seen_calls:
+            seen_calls.add((cid, callee_id))
+            edges.append({
+                "from": cid, "to": callee_id, "label": "CALLS",
+                "color": {"color": "#a855f7", "highlight": "#c084fc"}, "arrows": "to",
+                "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
+            })
+            if len(seen_calls) >= 200:
+                break
+
+    seen_engs = set()
+    for cm in commits[:10]:
+        cm_id = f"commit::{cm['sha']}"
+        nodes.append({
+            "id": cm_id,
+            "label": f"git {cm['sha'][:7]}",
+            "group": "Commit",
+            "title": f"Type: Commit\nsha: {cm['sha']}\nauthor: {cm['author']}\nmessage: {cm['message']}",
+            "color": color_map["Commit"],
+            "shape": "dot",
+            "size": 15,
+            "font": {"color": "#ffffff", "face": "JetBrains Mono, monospace", "size": 11}
+        })
+        eng_id = f"eng::{cm.get('email') or cm.get('author')}"
+        if eng_id not in seen_engs:
+            seen_engs.add(eng_id)
+            nodes.append({
+                "id": eng_id,
+                "label": cm.get("author") or "Developer",
+                "group": "Engineer",
+                "title": f"Type: Engineer\nname: {cm.get('author')}\nemail: {cm.get('email')}",
+                "color": color_map["Engineer"],
+                "shape": "dot",
+                "size": 15,
+                "font": {"color": "#ffffff", "face": "JetBrains Mono, monospace", "size": 11}
+            })
+        edges.append({
+            "from": cm_id, "to": eng_id, "label": "AUTHORED_BY",
+            "color": {"color": "#34d399", "highlight": "#c084fc"}, "arrows": "to",
+            "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
+        })
+
+    return {
+        "name": repo_name,
+        "url": repo_url,
+        "local_path": data.get("repo_path"),
+        "files_count": len(files),
+        "functions_count": len(functions),
+        "calls_count": len(calls),
+        "commits_count": len(commits),
+        "overview": overview,
+        "graph": {"nodes": nodes, "edges": edges}
+    }
+
 @app.post("/api/codebase/scan")
 async def scan_and_ingest_codebase(req: CodebaseScanRequest) -> Dict[str, Any]:
     """
     Parses any target Git repository's AST functions, calls, and commits,
     and seeds them into the FalkorDB 'codebase_graph' multigraph.
     """
+    global ACTIVE_GITHUB_SESSION
     try:
         parser = CodebaseParser(req.repo_path)
         data = parser.parse_repository()
-        seeder = CodebaseGraphSeeder()
-        stats = seeder.ingest_codebase(data)
+        snapshot = _build_parsed_repo_snapshot(data, repo_url=req.repo_path if req.repo_path.startswith(("http://", "https://", "git@")) else None)
+
+        falkordb_online = True
+        falkordb_error = None
+        stats = {}
+        try:
+            seeder = CodebaseGraphSeeder()
+            stats = seeder.ingest_codebase(data)
+        except Exception as db_err:
+            falkordb_online = False
+            falkordb_error = str(db_err)
+
+        snapshot["metrics"] = stats
+        snapshot["falkordb_online"] = falkordb_online
+        ACTIVE_GITHUB_SESSION["monitored_repo"] = snapshot
+
         return {
             "status": "SUCCESS",
             "repository": data["repository"],
             "repo_path": data["repo_path"],
+            "falkordb_online": falkordb_online,
+            "falkordb_error": falkordb_error,
             "metrics": stats,
+            "overview": snapshot["overview"],
             "parsed_summary": {
                 "files": len(data["files"]),
                 "functions": len(data["functions"]),
@@ -443,9 +643,18 @@ async def get_codebase_graph_data() -> Dict[str, Any]:
                 "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
             })
 
-        return {"nodes": nodes, "edges": edges}
+        return {"nodes": nodes, "edges": edges, "falkordb_online": True}
     except Exception as e:
-        return {"nodes": [], "edges": [], "error": str(e)}
+        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        if monitored.get("graph"):
+            g = monitored["graph"]
+            return {
+                "nodes": g.get("nodes", []),
+                "edges": g.get("edges", []),
+                "falkordb_online": False,
+                "falkordb_error": str(e)
+            }
+        return {"nodes": [], "edges": [], "falkordb_online": False, "error": str(e)}
 
 @app.post("/api/codebase/blast-radius")
 async def analyze_function_blast_radius(req: BlastRadiusRequest) -> Dict[str, Any]:
@@ -585,6 +794,7 @@ async def get_codebase_overview() -> Dict[str, Any]:
         repo_name = monitored.get("name") or "Soyam-Patra/graphops"
         return {
             "status": "ONLINE",
+            "falkordb_online": True,
             "repository": repo_name,
             "branch": "main",
             "last_synced": "Synchronized with FalkorDB",
@@ -600,7 +810,13 @@ async def get_codebase_overview() -> Dict[str, Any]:
             "critical_bottlenecks": bottlenecks
         }
     except Exception as e:
-        return {"status": "ERROR", "error": str(e)}
+        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        if monitored.get("overview"):
+            fallback = dict(monitored["overview"])
+            fallback["falkordb_online"] = False
+            fallback["falkordb_error"] = str(e)
+            return fallback
+        return {"status": "ERROR", "falkordb_online": False, "error": str(e)}
 
 @app.get("/api/codebase/incidents")
 async def get_codebase_incidents() -> Dict[str, Any]:
@@ -861,24 +1077,37 @@ async def monitor_selected_repo(req: GitHubMonitorRepoRequest) -> Dict[str, Any]
     try:
         parser = CodebaseParser(req.repo_url)
         data = parser.parse_repository()
-        seeder = CodebaseGraphSeeder()
-        stats = seeder.ingest_codebase(data)
+        snapshot = _build_parsed_repo_snapshot(data, repo_name_override=req.repo_name, repo_url=req.repo_url)
 
-        monitored_info = {
-            "name": req.repo_name or data["repository"],
-            "url": req.repo_url,
-            "local_path": data["repo_path"],
-            "metrics": stats,
-            "files_count": len(data["files"]),
-            "functions_count": len(data["functions"]),
-            "calls_count": len(data["calls"]),
-            "commits_count": len(data["commits"])
-        }
-        ACTIVE_GITHUB_SESSION["monitored_repo"] = monitored_info
+        falkordb_online = True
+        falkordb_error = None
+        stats = {}
+        try:
+            seeder = CodebaseGraphSeeder()
+            stats = seeder.ingest_codebase(data)
+        except Exception as db_err:
+            falkordb_online = False
+            falkordb_error = str(db_err)
+
+        snapshot["metrics"] = stats
+        snapshot["falkordb_online"] = falkordb_online
+        ACTIVE_GITHUB_SESSION["monitored_repo"] = snapshot
 
         return {
             "status": "SUCCESS",
-            "monitored_repo": monitored_info
+            "falkordb_online": falkordb_online,
+            "falkordb_error": falkordb_error,
+            "overview": snapshot["overview"],
+            "monitored_repo": {
+                "name": snapshot["name"],
+                "url": snapshot["url"],
+                "local_path": snapshot["local_path"],
+                "metrics": stats,
+                "files_count": snapshot["files_count"],
+                "functions_count": snapshot["functions_count"],
+                "calls_count": snapshot["calls_count"],
+                "commits_count": snapshot["commits_count"]
+            }
         }
     except Exception as e:
         return {"status": "ERROR", "message": str(e)}

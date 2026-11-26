@@ -84,7 +84,7 @@ class CodebaseParser:
                         functions_data.extend(file_info["functions"])
                         calls_data.extend(file_info["calls"])
                         imports_data.extend(file_info["imports"])
-                elif file.endswith((".c", ".h", ".cpp", ".rs", ".js", ".ts", ".go")):
+                elif file.endswith((".c", ".h", ".cpp", ".rs", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".go")):
                     file_info = self._parse_generic_code_file(full_path, rel_path)
                     if file_info:
                         files_data.append(file_info["file"])
@@ -223,19 +223,24 @@ class CodebaseParser:
         functions = []
         calls = []
 
-        # Function patterns for C/Rust/JS/Go
+        # Function patterns for C/Rust/JS/TS/Go (including export/async/arrow functions)
         fn_pattern = re.compile(
-            r'^(?:pub\s+)?(?:fn|def|function|func)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(|'
+            r'^(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:pub\s+)?(?:fn|def|function|func)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(|'
+            r'^(?:export\s+)?(?:const|let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>|'
             r'^(?:[a-zA-Z_][a-zA-Z0-9_*]*\s+)+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{'
         )
+        call_pattern = re.compile(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(')
+        skip_keywords = {"if", "for", "while", "switch", "catch", "return", "typeof", "await", "new", "function"}
+        current_fn_id = None
 
         for line_no, line in enumerate(lines, start=1):
             stripped = line.strip()
             match = fn_pattern.match(stripped)
             if match:
-                func_name = match.group(1) or match.group(2)
-                if func_name and func_name not in {"if", "for", "while", "switch"}:
+                func_name = match.group(1) or match.group(2) or match.group(3)
+                if func_name and func_name not in skip_keywords:
                     func_id = f"{rel_path}::{func_name}"
+                    current_fn_id = func_id
                     functions.append({
                         "id": func_id,
                         "name": func_name,
@@ -246,6 +251,18 @@ class CodebaseParser:
                         "args": [],
                         "docstring": ""
                     })
+                    continue
+
+            if current_fn_id:
+                for cm in call_pattern.finditer(stripped):
+                    callee = cm.group(1)
+                    if callee not in skip_keywords:
+                        calls.append({
+                            "caller_func": current_fn_id,
+                            "caller_file": rel_path,
+                            "callee_name": callee,
+                            "line_number": line_no
+                        })
 
         return {
             "file": file_node,
