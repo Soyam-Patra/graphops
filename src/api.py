@@ -377,6 +377,20 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
         "date": latest_c.get("date") or "Recently indexed"
     }
 
+    recent_commits = [
+        {
+            "sha": (c.get("sha") or "")[:7],
+            "message": c.get("message") or "",
+            "author": c.get("author") or "Unknown",
+            "date": c.get("date") or ""
+        }
+        for c in commits[:6]
+    ]
+    top_files = [
+        {"path": f.get("path", ""), "name": f.get("name", ""), "loc": f.get("lines_of_code", 0)}
+        for f in sorted(files, key=lambda x: x.get("lines_of_code", 0), reverse=True)[:6]
+    ]
+
     overview = {
         "status": "ONLINE",
         "repository": repo_name,
@@ -391,7 +405,9 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
             "total_commits": len(commits),
             "active_incidents": 0
         },
-        "critical_bottlenecks": bottlenecks
+        "critical_bottlenecks": bottlenecks,
+        "recent_commits": recent_commits,
+        "top_files": top_files
     }
 
     # Build Vis.js graph (capped for responsive rendering)
@@ -520,7 +536,9 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
         "calls_count": len(calls),
         "commits_count": len(commits),
         "overview": overview,
-        "graph": {"nodes": nodes, "edges": edges}
+        "graph": {"nodes": nodes, "edges": edges},
+        "raw_calls": calls,
+        "raw_functions": functions
     }
 
 @app.post("/api/codebase/scan")
@@ -663,6 +681,48 @@ async def analyze_function_blast_radius(req: BlastRadiusRequest) -> Dict[str, An
         tools = CodebaseTools()
         return tools.calculate_function_blast_radius(req.function_name, req.max_hops)
     except Exception as e:
+        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        raw_calls = monitored.get("raw_calls")
+        raw_funcs = monitored.get("raw_functions") or []
+        if raw_calls is not None:
+            fn_lookup = {fn.get("id"): fn for fn in raw_funcs}
+            reverse_adj: Dict[str, List[Dict[str, Any]]] = {}
+            for c in raw_calls:
+                callee = c.get("callee_name")
+                caller_id = c.get("caller_func")
+                if callee and caller_id:
+                    reverse_adj.setdefault(callee, []).append(c)
+
+            visited = {req.function_name}
+            queue = [(req.function_name, 0)]
+            impacted = []
+            affected_files = set()
+            while queue:
+                curr_name, depth = queue.pop(0)
+                if depth >= req.max_hops:
+                    continue
+                for edge in reverse_adj.get(curr_name, []):
+                    caller_fn = fn_lookup.get(edge.get("caller_func"), {})
+                    caller_name = caller_fn.get("name") or str(edge.get("caller_func", "")).split("::")[-1]
+                    caller_file = caller_fn.get("file") or edge.get("caller_file", "src")
+                    if caller_name and caller_name not in visited:
+                        visited.add(caller_name)
+                        affected_files.add(caller_file)
+                        impacted.append({
+                            "function_name": caller_name,
+                            "file": caller_file,
+                            "hops": depth + 1
+                        })
+                        queue.append((caller_name, depth + 1))
+
+            return {
+                "target_function": req.function_name,
+                "total_impacted_functions": len(impacted),
+                "total_affected_files": len(affected_files),
+                "affected_files": sorted(affected_files),
+                "impacted_functions": impacted,
+                "falkordb_online": False
+            }
         return {"error": str(e)}
 
 @app.post("/api/codebase/revert-ticket")
@@ -791,6 +851,25 @@ async def get_codebase_overview() -> Dict[str, Any]:
 
         bottlenecks = tools.find_most_critical_functions(limit=4)
 
+        try:
+            rc_res = tools.graph.query("""
+            MATCH (c:Commit)
+            OPTIONAL MATCH (c)-[:AUTHORED_BY]->(eng:Engineer)
+            RETURN c.sha, c.message, c.date, eng.name
+            ORDER BY c.date DESC LIMIT 6
+            """).result_set
+        except Exception:
+            rc_res = []
+        recent_commits = [
+            {
+                "sha": (r[0] or "")[:7],
+                "message": r[1] or "",
+                "date": r[2] or "",
+                "author": r[3] or "Developer"
+            }
+            for r in rc_res
+        ]
+
         repo_name = monitored.get("name") or "Soyam-Patra/graphops"
         return {
             "status": "ONLINE",
@@ -807,7 +886,8 @@ async def get_codebase_overview() -> Dict[str, Any]:
                 "total_commits": total_commits,
                 "active_incidents": active_incidents
             },
-            "critical_bottlenecks": bottlenecks
+            "critical_bottlenecks": bottlenecks,
+            "recent_commits": recent_commits
         }
     except Exception as e:
         monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}

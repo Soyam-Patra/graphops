@@ -3,39 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GraphOps — Codebase Intelligence & Autonomous Recovery</title>
+  <title>GraphOps — Codebase Topology &amp; Recovery</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
   <style>
     :root {
-      --bg: #f8fafc;
+      --bg: #f7f8fa;
       --surface: #ffffff;
-      --surface-subtle: #f1f5f9;
-      --border: #e2e8f0;
-      --border-focus: #94a3b8;
-      --text: #0f172a;
-      --text-muted: #64748b;
-      --text-subtle: #94a3b8;
-      --primary: #0f172a;
-      --primary-hover: #1e293b;
-      --accent: #4f46e5;
-      --accent-soft: #eef2ff;
-      --accent-border: #c7d2fe;
-      --success: #16a34a;
-      --success-soft: #f0fdf4;
-      --success-border: #bbf7d0;
-      --warning: #d97706;
-      --warning-soft: #fffbeb;
-      --warning-border: #fde68a;
-      --danger: #dc2626;
-      --danger-soft: #fef2f2;
-      --danger-border: #fecaca;
-      --radius: 8px;
-      --radius-sm: 6px;
-      --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-      --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+      --surface-subtle: #f1f3f5;
+      --border: #dfe3e8;
+      --border-focus: #8c959f;
+      --text: #111318;
+      --text-muted: #57606a;
+      --text-subtle: #8c959f;
+      --primary: #111318;
+      --primary-hover: #24292f;
+      --accent: #0969da;
+      --accent-soft: #ddf4ff;
+      --accent-border: #80ccff;
+      --success: #1a7f37;
+      --success-soft: #dafbe1;
+      --success-border: #82e596;
+      --warning: #9a6700;
+      --warning-soft: #fff8c5;
+      --warning-border: #eac54f;
+      --danger: #cf222e;
+      --danger-soft: #ffebe9;
+      --danger-border: #ff8182;
+      --radius: 6px;
+      --radius-sm: 4px;
+      --shadow-float: 0 8px 24px rgba(17, 19, 24, 0.12);
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: 'JetBrains Mono', monospace;
     }
@@ -47,8 +46,20 @@
       font-family: var(--font-sans);
       -webkit-font-smoothing: antialiased;
       line-height: 1.5;
-      font-size: 14px;
-      padding-bottom: 60px;
+      font-size: 13px;
+      padding-bottom: 48px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .icon {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
     }
 
     /* Header & Shell */
@@ -58,13 +69,12 @@
       position: sticky;
       top: 0;
       z-index: 100;
-      backdrop-filter: blur(8px);
     }
     .header-inner {
       max-width: 1440px;
       margin: 0 auto;
       padding: 0 24px;
-      height: 60px;
+      height: 52px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -72,68 +82,55 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       text-decoration: none;
       color: var(--text);
     }
-    .brand-logo {
-      width: 32px;
-      height: 32px;
+    .brand-mark {
+      width: 24px;
+      height: 24px;
       background: var(--primary);
       border-radius: var(--radius-sm);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #fff;
-      font-weight: 700;
-      font-size: 15px;
+      color: #ffffff;
     }
     .brand-title {
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .brand-badge {
-      font-size: 11px;
-      color: var(--text-muted);
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-weight: 500;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
 
-    /* Primary Navigation Pills */
+    /* Primary Navigation */
     .primary-nav {
       display: flex;
       align-items: center;
       background: var(--surface-subtle);
       border: 1px solid var(--border);
-      padding: 3px;
-      border-radius: 8px;
+      padding: 2px;
+      border-radius: var(--radius);
       gap: 2px;
     }
     .nav-pill {
       border: none;
       background: transparent;
-      padding: 6px 16px;
-      border-radius: 6px;
-      font-size: 13px;
-      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
       color: var(--text-muted);
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 8px;
-      transition: all 0.15s ease;
+      gap: 6px;
+      transition: color 0.12s ease, background-color 0.12s ease;
     }
-    .nav-pill:hover {
-      color: var(--text);
-    }
+    .nav-pill:hover { color: var(--text); }
     .nav-pill.active {
       background: var(--surface);
       color: var(--text);
-      box-shadow: var(--shadow-sm);
+      font-weight: 600;
     }
 
     /* System Telemetry & Account */
@@ -149,14 +146,14 @@
       font-size: 12px;
       font-weight: 500;
       padding: 4px 10px;
-      border-radius: 999px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text-muted);
     }
     .status-dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
     }
     .status-dot.online { background: var(--success); }
@@ -167,18 +164,18 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 4px 12px;
-      border-radius: 999px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
       background: var(--surface);
       border: 1px solid var(--border);
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
       color: var(--text);
     }
     .user-avatar {
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
+      width: 18px;
+      height: 18px;
+      border-radius: 3px;
       object-fit: cover;
     }
 
@@ -189,22 +186,22 @@
       padding: 0 24px;
     }
 
-    /* Card System */
+    /* Surfaces: single depth cue (1px hairline border) */
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      box-shadow: var(--shadow-sm);
-      padding: 20px;
+      padding: 16px;
     }
     .card-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 16px;
+      gap: 12px;
+      margin-bottom: 12px;
     }
     .card-title {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       color: var(--text);
       display: flex;
@@ -222,53 +219,28 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 7px 14px;
+      gap: 6px;
+      padding: 6px 12px;
       border-radius: var(--radius-sm);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 500;
       cursor: pointer;
       border: 1px solid transparent;
-      transition: all 0.15s ease;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
       white-space: nowrap;
       text-decoration: none;
+      font-family: var(--font-sans);
     }
-    .btn-primary {
-      background: var(--primary);
-      color: #ffffff;
-      border-color: var(--primary);
-    }
-    .btn-primary:hover {
-      background: var(--primary-hover);
-    }
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--text);
-      border-color: var(--border);
-    }
-    .btn-secondary:hover {
-      background: var(--surface-subtle);
-    }
-    .btn-danger {
-      background: var(--danger);
-      color: #ffffff;
-      border-color: var(--danger);
-    }
-    .btn-danger:hover {
-      background: #b91c1c;
-    }
-    .btn-success {
-      background: var(--success);
-      color: #ffffff;
-      border-color: var(--success);
-    }
-    .btn-success:hover {
-      background: #15803d;
-    }
-    .btn-sm {
-      padding: 4px 10px;
-      font-size: 12px;
-    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #ffffff; border-color: var(--primary); }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-subtle); }
+    .btn-danger { background: var(--danger); color: #ffffff; border-color: var(--danger); }
+    .btn-danger:hover:not(:disabled) { background: #a40e26; }
+    .btn-success { background: var(--success); color: #ffffff; border-color: var(--success); }
+    .btn-success:hover:not(:disabled) { background: #116329; }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
     .btn-link {
       background: none;
       border: none;
@@ -278,29 +250,22 @@
       font-size: 12px;
       text-decoration: underline;
     }
-    .btn-link:hover {
-      color: var(--text);
-    }
+    .btn-link:hover { color: var(--text); }
 
     /* Inputs */
     .input {
       width: 100%;
-      padding: 8px 12px;
+      padding: 6px 10px;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
-      font-size: 13px;
+      font-size: 12px;
       color: var(--text);
       background: var(--surface);
       outline: none;
-      transition: border-color 0.15s ease;
+      transition: border-color 0.12s ease;
     }
-    .input:focus {
-      border-color: var(--border-focus);
-    }
-    .input-mono {
-      font-family: var(--font-mono);
-      font-size: 12px;
-    }
+    .input:focus { border-color: var(--accent); }
+    .input-mono { font-family: var(--font-mono); font-size: 12px; }
 
     /* Layout Grids */
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -316,50 +281,50 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 16px;
+      padding: 12px 16px;
     }
     .kpi-label {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-muted);
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      font-weight: 500;
     }
     .kpi-value {
       font-size: 22px;
-      font-weight: 700;
+      font-weight: 600;
       color: var(--text);
       margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
     }
 
-    /* Secondary Nav Tabs in Codebases */
+    /* Secondary Nav Tabs */
     .secondary-nav {
       display: flex;
       align-items: center;
       gap: 4px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 20px;
+      margin-bottom: 16px;
+      overflow-x: auto;
     }
     .sec-tab-btn {
       background: transparent;
       border: none;
       border-bottom: 2px solid transparent;
-      padding: 10px 16px;
-      font-size: 13px;
+      padding: 8px 12px;
+      font-size: 12px;
       font-weight: 500;
       color: var(--text-muted);
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       margin-bottom: -1px;
+      white-space: nowrap;
     }
-    .sec-tab-btn:hover {
-      color: var(--text);
-    }
+    .sec-tab-btn:hover { color: var(--text); }
     .sec-tab-btn.active {
       color: var(--text);
-      border-bottom-color: var(--primary);
+      border-bottom-color: var(--accent);
       font-weight: 600;
     }
 
@@ -372,18 +337,14 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      transition: all 0.15s ease;
+      transition: border-color 0.12s ease;
     }
-    .repo-card:hover {
-      border-color: var(--border-focus);
-      box-shadow: var(--shadow-sm);
-    }
+    .repo-card:hover { border-color: var(--border-focus); }
     .repo-card.active-monitored {
       border-color: var(--accent-border);
-      background: #fafbff;
     }
     .repo-name {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       color: var(--text);
       display: flex;
@@ -393,8 +354,8 @@
     .repo-desc {
       font-size: 12px;
       color: var(--text-muted);
-      margin: 8px 0 14px;
-      line-height: 1.4;
+      margin: 8px 0 12px;
+      line-height: 1.45;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -406,82 +367,88 @@
       gap: 12px;
       font-size: 11px;
       color: var(--text-muted);
+      font-family: var(--font-mono);
     }
 
-    /* Vis.js Canvas */
+    /* Vis.js Canvas — Moment: edge-to-edge schematic */
     #topology-canvas {
       width: 100%;
-      height: 480px;
-      background: #fafafa;
+      height: 520px;
+      background: #0d1117;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
     }
 
     /* Code & Terminal Blocks */
     .code-block {
-      background: #18181b;
-      color: #f4f4f5;
+      background: #0d1117;
+      color: #e6edf3;
       font-family: var(--font-mono);
       font-size: 12px;
       padding: 12px 14px;
       border-radius: var(--radius-sm);
       overflow-x: auto;
       white-space: pre-wrap;
-      line-height: 1.45;
+      line-height: 1.5;
     }
+
+    /* Ledger rows */
+    .ledger-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .ledger-row:last-child { border-bottom: none; }
 
     /* Incident Dossier Components */
     .incident-item {
-      padding: 14px;
+      padding: 12px;
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       background: var(--surface);
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       cursor: pointer;
-      transition: border-color 0.15s;
+      transition: border-color 0.12s ease;
     }
-    .incident-item:hover {
-      border-color: var(--border-focus);
-    }
-    .incident-item.active-failure {
-      border-left: 3px solid var(--danger);
-    }
-    .incident-item.resolved {
-      border-left: 3px solid var(--success);
-    }
+    .incident-item:hover { border-color: var(--border-focus); }
+    .incident-item.active-failure { border-left: 3px solid var(--danger); }
+    .incident-item.resolved { border-left: 3px solid var(--success); }
 
-    /* Stepper for Sandbox Lab */
+    /* Stepper Rail for Sandbox Lab */
     .stepper {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 24px;
-      overflow-x: auto;
-      padding-bottom: 4px;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      margin-bottom: 16px;
+      overflow: hidden;
     }
     .step-item {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-right: 1px solid var(--border);
       font-size: 12px;
       font-weight: 500;
       color: var(--text-muted);
       white-space: nowrap;
     }
+    .step-item:last-child { border-right: none; }
     .step-item.active {
       background: var(--primary);
       color: #ffffff;
-      border-color: var(--primary);
       font-weight: 600;
     }
     .step-item.completed {
       background: var(--success-soft);
       color: var(--success);
-      border-color: var(--success-border);
       font-weight: 600;
     }
 
@@ -492,26 +459,24 @@
       right: 24px;
       background: var(--primary);
       color: #ffffff;
-      padding: 10px 18px;
+      padding: 8px 14px;
       border-radius: var(--radius-sm);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 500;
-      box-shadow: var(--shadow-md);
+      box-shadow: var(--shadow-float);
       z-index: 1000;
       display: none;
-      animation: fadeIn 0.2s ease;
     }
 
-    /* Modal / Drawer */
+    /* Modal */
     .modal-overlay {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.4);
+      background: rgba(17, 19, 24, 0.45);
       display: flex;
       align-items: center;
       justify-content: center;
       z-index: 200;
-      backdrop-filter: blur(2px);
     }
     .modal-box {
       background: var(--surface);
@@ -521,25 +486,42 @@
       max-width: 540px;
       max-height: 90vh;
       overflow-y: auto;
-      padding: 24px;
-      box-shadow: var(--shadow-md);
+      padding: 20px;
+      box-shadow: var(--shadow-float);
     }
 
-    /* Badge utilities */
+    /* Tag / Badge utilities */
     .badge {
       display: inline-flex;
       align-items: center;
       gap: 4px;
       font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 4px;
+      font-weight: 500;
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
     }
     .badge-danger { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); }
     .badge-success { background: var(--success-soft); color: var(--success); border: 1px solid var(--success-border); }
     .badge-warning { background: var(--warning-soft); color: var(--warning); border: 1px solid var(--warning-border); }
     .badge-accent { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
     .badge-subtle { background: var(--surface-subtle); color: var(--text-muted); border: 1px solid var(--border); }
+
+    .legend-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      background: var(--surface-subtle);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
   </style>
 </head>
 <body>
@@ -547,78 +529,74 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="header-inner">
-      <div style="display: flex; align-items: center; gap: 28px;">
+      <div style="display: flex; align-items: center; gap: 24px;">
         <a href="#" class="brand" onclick="switchMainTab('codebases')">
-          <div class="brand-logo">G</div>
-          <div>
-            <div class="brand-title">GraphOps</div>
+          <div class="brand-mark">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5 11 15.5M16 7.5 13 15.5M8.5 6h7"/></svg>
           </div>
-          <span class="brand-badge">FalkorDB v1.0</span>
+          <span class="brand-title">GraphOps</span>
         </a>
 
         <!-- Primary Navigation -->
         <nav class="primary-nav">
           <button id="nav-btn-codebases" class="nav-pill active" onclick="switchMainTab('codebases')">
-            <span>📁</span> Codebases
+            <svg class="icon" viewBox="0 0 24 24"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+            Codebases
           </button>
           <button id="nav-btn-sandbox" class="nav-pill" onclick="switchMainTab('sandbox')">
-            <span>🧪</span> Sandbox Lab
+            <svg class="icon" viewBox="0 0 24 24"><path d="M9 3h6M10 3v5l-5.2 8.7A2 2 0 0 0 6.5 20h11a2 2 0 0 0 1.7-3.3L14 8V3"/></svg>
+            Sandbox lab
           </button>
         </nav>
       </div>
 
       <!-- System Telemetry & Account Session -->
       <div class="header-actions">
-        <div id="falkordb-status-pill" class="status-pill" title="Keyspaces: codebase_graph, agent_memory_swarm, company_brain">
-          <span class="status-dot online"></span>
-          <span>FalkorDB Online</span>
+        <div id="falkordb-status-pill" class="status-pill" title="FalkorDB connection status">
+          <span class="status-dot warning"></span>
+          <span>Checking FalkorDB...</span>
         </div>
 
         <div id="github-user-container">
-          <button class="btn btn-secondary btn-sm" onclick="openGitHubDrawer()">🔗 Connect GitHub</button>
+          <button class="btn btn-secondary btn-sm" onclick="openGitHubDrawer()">Connect GitHub</button>
         </div>
       </div>
     </div>
   </header>
 
   <!-- ============================================================== -->
-  <!-- PAGE A: CODEBASES (MAIN PRODUCT) -->
+  <!-- PAGE A: CODEBASES -->
   <!-- ============================================================== -->
   <div id="page-codebases" class="main-container">
 
     <!-- View A1: Repositories List View -->
     <div id="view-repo-list">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
         <div>
-          <h1 style="font-size: 20px; font-weight: 700; letter-spacing: -0.02em;">Connected Codebases</h1>
-          <p style="font-size: 13px; color: var(--text-muted); margin-top: 2px;">
-            Authorized repositories for AST call-graph indexing, multi-hop blast radius, and automated CI/CD diagnostics.
-          </p>
+          <h1 style="font-size: 18px; font-weight: 600; letter-spacing: -0.01em;">Connected repositories</h1>
         </div>
-        <div style="display: flex; gap: 10px;">
-          <button class="btn btn-secondary btn-sm" onclick="toggleIngestDrawer()">+ Add Local / Custom Path</button>
-          <button class="btn btn-secondary btn-sm" onclick="refreshRepositories()">↻ Refresh Repositories</button>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-secondary btn-sm" onclick="toggleIngestDrawer()">Add local or URL path</button>
+          <button class="btn btn-secondary btn-sm" onclick="refreshRepositories()">Refresh</button>
         </div>
       </div>
 
       <!-- Quick Path Ingest Drawer (Collapsible) -->
-      <div id="ingest-drawer" class="card" style="display: none; margin-bottom: 20px; background: #fafafa;">
-        <div class="card-header" style="margin-bottom: 8px;">
-          <div class="card-title">Direct Repository / Local Workspace Ingestion</div>
-          <button class="btn-link" onclick="toggleIngestDrawer()">✕ Close</button>
+      <div id="ingest-drawer" class="card" style="display: none; margin-bottom: 16px;">
+        <div class="card-header">
+          <div class="card-title">Direct repository ingestion</div>
+          <button class="btn-link" onclick="toggleIngestDrawer()">Close</button>
         </div>
-        <p class="card-desc" style="margin-bottom: 12px;">Ingest local repository or public Git clone URL directly into FalkorDB <code>codebase_graph</code>.</p>
-        <div style="display: flex; gap: 10px;">
-          <input type="text" id="direct-repo-input" class="input input-mono" value="." placeholder="e.g. . or d:\FalkorDB or https://github.com/org/repo">
-          <button class="btn btn-primary" onclick="ingestDirectPath()">Index Repository AST</button>
+        <div style="display: flex; gap: 8px;">
+          <input type="text" id="direct-repo-input" class="input input-mono" value="." placeholder="Local path (.) or Git clone URL (https://github.com/org/repo)">
+          <button class="btn btn-primary" onclick="ingestDirectPath()">Index AST</button>
         </div>
       </div>
 
       <!-- Repositories Grid -->
       <div class="grid-3" id="repos-grid-container">
-        <!-- Rendered dynamically via JavaScript -->
-        <div class="card" style="text-align: center; padding: 40px; color: var(--text-muted); grid-column: 1 / -1;">
-          Loading repositories from GitHub session...
+        <div class="card" style="text-align: center; padding: 32px; color: var(--text-muted); grid-column: 1 / -1;">
+          Loading repositories...
         </div>
       </div>
     </div>
@@ -626,123 +604,125 @@
     <!-- View A2: Codebase Dedicated Inspection Detail Page -->
     <div id="view-codebase-detail" style="display: none;">
       <!-- Breadcrumb Bar -->
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
-        <div style="display: flex; align-items: center; gap: 10px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
           <button class="btn btn-secondary btn-sm" onclick="showRepoListView()">&larr; Repositories</button>
-          <div style="font-size: 18px; font-weight: 700; color: var(--text);" id="detail-repo-name">Soyam-Patra/graphops</div>
+          <div style="font-size: 16px; font-weight: 600; color: var(--text);" id="detail-repo-name">Soyam-Patra/graphops</div>
           <span class="badge badge-subtle" id="detail-repo-branch">main</span>
-          <span class="badge badge-subtle" id="detail-sync-badge">Checking status...</span>
+          <span class="badge badge-subtle" id="detail-sync-badge">Checking status</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <button id="btn-resync-codebase" class="btn btn-secondary btn-sm" onclick="resyncCodebaseGraph(event)">↻ Re-index Codebase</button>
-          <span style="font-size: 12px; color: var(--text-muted);" id="detail-last-rev">Revision: —</span>
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <span style="font-size: 12px; color: var(--text-muted); font-family: var(--font-mono);" id="detail-last-rev">Revision: —</span>
+          <button id="btn-resync-codebase" class="btn btn-secondary btn-sm" onclick="resyncCodebaseGraph(event)">Re-index</button>
         </div>
       </div>
 
       <!-- Secondary Navigation Tabs -->
       <div class="secondary-nav">
-        <button id="sec-tab-overview" class="sec-tab-btn active" onclick="switchDetailTab('overview')">📊 Overview & Health</button>
-        <button id="sec-tab-graph" class="sec-tab-btn" onclick="switchDetailTab('graph')">🕸️ Dependency Graph</button>
-        <button id="sec-tab-incidents" class="sec-tab-btn" onclick="switchDetailTab('incidents')">🚨 CI Incidents (<span id="active-inc-count">0</span>)</button>
-        <button id="sec-tab-dossier" class="sec-tab-btn" onclick="switchDetailTab('dossier')">🔍 Incident Dossier & Recovery</button>
-        <button id="sec-tab-audit" class="sec-tab-btn" onclick="switchDetailTab('audit')">📋 Activity & Audit Trail</button>
+        <button id="sec-tab-overview" class="sec-tab-btn active" onclick="switchDetailTab('overview')">Overview</button>
+        <button id="sec-tab-graph" class="sec-tab-btn" onclick="switchDetailTab('graph')">Dependency graph</button>
+        <button id="sec-tab-incidents" class="sec-tab-btn" onclick="switchDetailTab('incidents')">CI incidents (<span id="active-inc-count">0</span>)</button>
+        <button id="sec-tab-dossier" class="sec-tab-btn" onclick="switchDetailTab('dossier')">Incident dossier</button>
+        <button id="sec-tab-audit" class="sec-tab-btn" onclick="switchDetailTab('audit')">Audit trail</button>
+        <button id="sec-tab-query" class="sec-tab-btn" onclick="switchDetailTab('query')">Cypher &amp; memory</button>
       </div>
 
       <!-- TAB 1: OVERVIEW -->
       <div id="detail-content-overview" class="detail-tab-pane">
-        <div class="grid-4" style="margin-bottom: 20px;">
+        <div class="grid-4" style="margin-bottom: 16px;">
           <div class="kpi-tile">
-            <div class="kpi-label">Indexed Functions</div>
+            <div class="kpi-label">Indexed functions</div>
             <div class="kpi-value" id="kpi-functions">—</div>
           </div>
           <div class="kpi-tile">
-            <div class="kpi-label">Call Dependencies</div>
+            <div class="kpi-label">Call dependencies</div>
             <div class="kpi-value" id="kpi-calls">—</div>
           </div>
           <div class="kpi-tile">
-            <div class="kpi-label">Files Ingested</div>
+            <div class="kpi-label">Files ingested</div>
             <div class="kpi-value" id="kpi-files">—</div>
           </div>
           <div class="kpi-tile">
-            <div class="kpi-label">Active CI Incidents</div>
+            <div class="kpi-label">Active CI incidents</div>
             <div class="kpi-value" id="kpi-incidents" style="color: var(--danger);">—</div>
           </div>
         </div>
 
-        <div class="grid-2">
-          <!-- Critical Bottlenecks (FalkorDB Centrality) -->
+        <div class="grid-2" style="margin-bottom: 16px;">
+          <!-- Critical Bottlenecks -->
           <div class="card">
             <div class="card-header">
-              <div>
-                <div class="card-title">Architecture Centrality & Critical Bottlenecks</div>
-                <div class="card-desc">Functions with highest in-degree call reachability across the AST graph.</div>
-              </div>
+              <div class="card-title">High in-degree functions</div>
+              <span class="badge badge-subtle">Click to trace callers</span>
             </div>
-            <div id="bottlenecks-list-container" style="display: flex; flex-direction: column; gap: 8px;">
+            <div id="bottlenecks-list-container" style="border: 1px solid var(--border); border-radius: var(--radius-sm);">
               <!-- Dynamic items -->
             </div>
           </div>
 
-          <!-- Quick Actions & Pipeline Status -->
+          <!-- Recent Commits Ledger -->
           <div class="card">
             <div class="card-header">
-              <div>
-                <div class="card-title">CI/CD Webhook & Monitoring Status</div>
-                <div class="card-desc">FalkorDB real-time listener for developer push commits and PR test failures.</div>
-              </div>
+              <div class="card-title">Recent commits</div>
+              <span class="badge badge-subtle">git log</span>
             </div>
-            <div style="font-size: 13px; line-height: 1.6; color: var(--text);">
-              <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; background: var(--surface-subtle); border-radius: var(--radius-sm); margin-bottom: 10px;">
-                <span>Webhook Receiver</span>
-                <span class="badge badge-success">ACTIVE &bull; /api/github/webhook</span>
-              </div>
-              <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; background: var(--surface-subtle); border-radius: var(--radius-sm); margin-bottom: 14px;">
-                <span>GraphBLAS Traversal Engine</span>
-                <span class="badge badge-accent">Sparse Matrix Multi-Hop</span>
-              </div>
-              <div style="display: flex; gap: 10px;">
-                <button class="btn btn-secondary btn-sm" style="flex: 1;" onclick="switchDetailTab('graph')">Explore Graph Topology &rarr;</button>
-                <button class="btn btn-secondary btn-sm" style="flex: 1;" onclick="switchDetailTab('incidents')">Inspect Active Failure &rarr;</button>
-              </div>
+            <div id="recent-commits-container" style="border: 1px solid var(--border); border-radius: var(--radius-sm);">
+              <div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">Waiting for commit history...</div>
             </div>
+          </div>
+        </div>
+
+        <!-- Inline Blast Radius Result / Pipeline Status -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Blast radius probe &amp; webhook listener</div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <span class="badge badge-success">POST /api/github/webhook</span>
+              <button class="btn btn-secondary btn-sm" onclick="switchDetailTab('graph')">Open topology</button>
+              <button class="btn btn-secondary btn-sm" onclick="switchDetailTab('incidents')">Inspect incidents</button>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+            <input type="text" id="quick-blast-input" class="input input-mono" placeholder="Function name to trace upstream callers (e.g. calculate_function_blast_radius)">
+            <button class="btn btn-primary btn-sm" onclick="runQuickBlastRadius(event)">Trace callers</button>
+          </div>
+          <div id="quick-blast-output" style="font-size: 12px; color: var(--text-muted);">
+            Select a high in-degree function above or enter a function name to compute reverse call reachability.
           </div>
         </div>
       </div>
 
       <!-- TAB 2: DEPENDENCY GRAPH -->
       <div id="detail-content-graph" class="detail-tab-pane" style="display: none;">
-        <div class="grid-2" style="grid-template-columns: 2fr 1fr; align-items: start;">
-          <div>
-            <div class="card" style="padding: 14px;">
-              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-                <div style="display: flex; align-items: center; gap: 10px; flex: 1; max-width: 380px;">
-                  <input type="text" id="graph-search-input" class="input input-mono" placeholder="Search function or file..." oninput="onGraphSearchInput(this.value)">
-                </div>
-                <div style="display: flex; gap: 8px;">
-                  <button class="btn btn-secondary btn-sm" onclick="resetGraphFocus()">Fit Canvas</button>
-                  <button class="btn btn-secondary btn-sm" onclick="loadCodebaseGraph()">↻ Reload</button>
-                </div>
+        <div class="grid-2" style="grid-template-columns: 7fr 3fr; align-items: start;">
+          <div class="card" style="padding: 12px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px;">
+              <div style="flex: 1; max-width: 360px;">
+                <input type="text" id="graph-search-input" class="input input-mono" placeholder="Filter node by function or file name..." oninput="onGraphSearchInput(this.value)">
               </div>
-              <div id="topology-canvas"></div>
-              <div style="display: flex; gap: 16px; margin-top: 10px; font-size: 11px; color: var(--text-muted);">
-                <span>🟣 Functions</span>
-                <span>🔵 Files</span>
-                <span>🟠 Commits</span>
-                <span>🟢 Engineers</span>
-                <span>🔴 Detected Fault</span>
-                <span>🟡 Cascading Impact</span>
+              <div style="display: flex; gap: 8px;">
+                <button class="btn btn-secondary btn-sm" onclick="resetGraphFocus()">Fit canvas</button>
+                <button class="btn btn-secondary btn-sm" onclick="loadCodebaseGraph()">Reload</button>
               </div>
+            </div>
+            <div id="topology-canvas"></div>
+            <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; font-size: 11px; color: var(--text-muted);">
+              <span><span class="legend-dot" style="background: #8b5cf6;"></span>Functions</span>
+              <span><span class="legend-dot" style="background: #0284c7;"></span>Files</span>
+              <span><span class="legend-dot" style="background: #ea580c;"></span>Commits</span>
+              <span><span class="legend-dot" style="background: #059669;"></span>Engineers</span>
+              <span><span class="legend-dot" style="background: #db2777;"></span>Repository</span>
             </div>
           </div>
 
           <!-- Node Inspector Side Panel -->
           <div class="card" id="node-inspector-panel">
             <div class="card-header">
-              <div class="card-title">Node Inspector</div>
-              <span id="inspect-node-type" class="badge badge-subtle">SELECT A NODE</span>
+              <div class="card-title">Node inspector</div>
+              <span id="inspect-node-type" class="badge badge-subtle">None</span>
             </div>
             <div id="inspector-body" style="font-size: 12px; line-height: 1.5; color: var(--text-muted);">
-              Click any function or file node on the topology canvas to inspect direct callers, transitive dependents, and blame commit history.
+              Click any node on the canvas to inspect its file location, commit provenance, or compute its upstream blast radius.
             </div>
           </div>
         </div>
@@ -752,46 +732,36 @@
       <div id="detail-content-incidents" class="detail-tab-pane" style="display: none;">
         <div class="grid-2">
           <!-- Incidents List -->
-          <div>
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">Detected Incidents & CI/CD Failures</div>
-                  <div class="card-desc">Intercepted build and test failures correlated with FalkorDB AST dependencies.</div>
-                </div>
-              </div>
-              <div id="incidents-container">
-                <!-- Dynamically populated -->
-              </div>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Detected CI/CD incidents</div>
+            </div>
+            <div id="incidents-container">
+              <!-- Dynamically populated -->
             </div>
           </div>
 
           <!-- Webhook Simulator -->
-          <div>
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">GitHub Webhook & CI Failure Simulator</div>
-                  <div class="card-desc">Simulate a live developer push or CI test failure to verify real-time interception.</div>
-                </div>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Webhook &amp; CI failure simulator</div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+              <div>
+                <label style="font-size: 12px; font-weight: 500; color: var(--text-muted); display: block; margin-bottom: 4px;">Failing function</label>
+                <input type="text" id="sim-func-name" class="input input-mono" value="calculate_function_blast_radius">
               </div>
-              <div style="display: flex; flex-direction: column; gap: 12px;">
-                <div>
-                  <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">Failing Function</label>
-                  <input type="text" id="sim-func-name" class="input input-mono" value="calculate_function_blast_radius">
-                </div>
-                <div>
-                  <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">Failing File</label>
-                  <input type="text" id="sim-file-name" class="input input-mono" value="src/code_tools.py">
-                </div>
-                <div>
-                  <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">Error Trace / Symptom</label>
-                  <input type="text" id="sim-err-msg" class="input input-mono" value="AttributeError: 'NoneType' object has no attribute 'result_set'">
-                </div>
-                <div style="display: flex; gap: 10px; margin-top: 6px;">
-                  <button class="btn btn-secondary" onclick="simulateEvent('push', event)">📤 Simulate Dev Push</button>
-                  <button class="btn btn-danger" onclick="simulateEvent('ci_failure', event)">🚨 Simulate CI Failure</button>
-                </div>
+              <div>
+                <label style="font-size: 12px; font-weight: 500; color: var(--text-muted); display: block; margin-bottom: 4px;">Failing file</label>
+                <input type="text" id="sim-file-name" class="input input-mono" value="src/code_tools.py">
+              </div>
+              <div>
+                <label style="font-size: 12px; font-weight: 500; color: var(--text-muted); display: block; margin-bottom: 4px;">Error trace</label>
+                <input type="text" id="sim-err-msg" class="input input-mono" value="AttributeError: 'NoneType' object has no attribute 'result_set'">
+              </div>
+              <div style="display: flex; gap: 8px; margin-top: 4px;">
+                <button class="btn btn-secondary" onclick="simulateEvent('push', event)">Simulate push</button>
+                <button class="btn btn-danger" onclick="simulateEvent('ci_failure', event)">Simulate CI failure</button>
               </div>
             </div>
           </div>
@@ -800,40 +770,37 @@
 
       <!-- TAB 4: INCIDENT DOSSIER & RECOVERY -->
       <div id="detail-content-dossier" class="detail-tab-pane" style="display: none;">
-        <div class="card" style="margin-bottom: 16px;">
+        <div class="card">
           <div class="card-header">
             <div>
               <div class="card-title">
-                <span class="badge badge-danger">ACTIVE INCIDENT</span>
+                <span class="badge badge-danger">Active</span>
                 <span id="dossier-inc-id" style="font-family: var(--font-mono);">INC-CI-42</span>
               </div>
-              <div class="card-desc" id="dossier-inc-timestamp">Detected recently on branch main</div>
+              <div class="card-desc" id="dossier-inc-timestamp">Branch main</div>
             </div>
-            <button class="btn btn-primary" onclick="openProposeRecoveryModal()">⚡ Propose Safe Recovery Action</button>
+            <button class="btn btn-primary" onclick="openProposeRecoveryModal()">Propose targeted fix</button>
           </div>
 
           <div class="grid-2" style="margin-bottom: 16px;">
-            <div style="background: var(--surface-subtle); padding: 14px; border-radius: var(--radius-sm);">
-              <div style="font-size: 11px; font-weight: 700; color: var(--danger); margin-bottom: 4px;">CONFIRMED FAILING COMPONENT</div>
+            <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm);">
+              <div style="font-size: 12px; font-weight: 600; color: var(--danger); margin-bottom: 4px;">Failing component</div>
               <div style="font-family: var(--font-mono); font-size: 13px; font-weight: 600;" id="dossier-failing-func">calculate_function_blast_radius</div>
               <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" id="dossier-failing-file">src/code_tools.py</div>
-              <div style="margin-top: 8px; font-size: 12px; color: var(--text);"><b>Error:</b> <code id="dossier-err-msg">AttributeError: 'NoneType' object has no attribute 'result_set'</code></div>
+              <div style="margin-top: 8px; font-size: 12px; color: var(--text);">Error: <code id="dossier-err-msg">AttributeError: 'NoneType' object has no attribute 'result_set'</code></div>
             </div>
 
-            <div style="background: var(--surface-subtle); padding: 14px; border-radius: var(--radius-sm);">
-              <div style="font-size: 11px; font-weight: 700; color: var(--warning); margin-bottom: 4px;">CANDIDATE CULPRIT COMMIT (SUSPECTED)</div>
+            <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm);">
+              <div style="font-size: 12px; font-weight: 600; color: var(--warning); margin-bottom: 4px;">Candidate culprit commit</div>
               <div style="font-family: var(--font-mono); font-size: 13px; font-weight: 600;" id="dossier-candidate-sha">git 86e6fd7</div>
-              <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" id="dossier-candidate-author">Author: Soyam &bull; soyam@graphops.dev</div>
-              <div style="margin-top: 8px; font-size: 12px; color: var(--text);"><b>Evidence:</b> <span id="dossier-evidence-text">Modified src/code_tools.py directly preceding failing CI workflow.</span></div>
+              <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" id="dossier-candidate-author">Author: Soyam</div>
+              <div style="margin-top: 8px; font-size: 12px; color: var(--text);">Evidence: <span id="dossier-evidence-text">Modified target file directly preceding CI failure.</span></div>
             </div>
           </div>
 
-          <!-- Multi-hop Blast Radius Section -->
-          <div style="margin-top: 16px;">
-            <div style="font-size: 13px; font-weight: 600; margin-bottom: 8px;">FalkorDB Multi-Hop Blast Radius Call Chain:</div>
-            <div id="dossier-callers-list" style="display: flex; flex-direction: column; gap: 6px;">
-              <!-- Dynamic Callers -->
-            </div>
+          <div>
+            <div style="font-size: 12px; font-weight: 600; margin-bottom: 8px;">Upstream blast radius call chain</div>
+            <div id="dossier-callers-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
           </div>
         </div>
       </div>
@@ -842,14 +809,36 @@
       <div id="detail-content-audit" class="detail-tab-pane" style="display: none;">
         <div class="card">
           <div class="card-header">
-            <div>
-              <div class="card-title">Repository Activity & FalkorDB Audit Records</div>
-              <div class="card-desc">Cryptographically queryable recovery events and episodic memory persisted in FalkorDB.</div>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="loadAuditTrail()">↻ Refresh Audit</button>
+            <div class="card-title">Recovery audit ledger</div>
+            <button class="btn btn-secondary btn-sm" onclick="loadAuditTrail()">Refresh</button>
           </div>
-          <div id="audit-trail-container">
-            <!-- Dynamic audit trail -->
+          <div id="audit-trail-container"></div>
+        </div>
+      </div>
+
+      <!-- TAB 6: CYPHER & MEMORY EXPLORER -->
+      <div id="detail-content-query" class="detail-tab-pane" style="display: none;">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Graph &amp; Cypher query console</div>
+              <span class="badge badge-subtle">POST /api/chat</span>
+            </div>
+            <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+              <input type="text" id="cypher-query-input" class="input input-mono" value="MATCH (f:Function) RETURN f.name, f.file LIMIT 10" placeholder="Ask a question (e.g. 'who is on call') or enter raw Cypher...">
+              <button class="btn btn-primary btn-sm" onclick="runGraphQuery(event)">Run query</button>
+            </div>
+            <pre id="cypher-query-output" class="code-block" style="min-height: 220px;">Enter natural language or a Cypher query targeting company_brain / codebase_graph.</pre>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Episodic memory &amp; handoffs</div>
+              <button class="btn btn-secondary btn-sm" onclick="loadMemoryEpisodes()">Refresh</button>
+            </div>
+            <div id="memory-episodes-container" style="font-size: 12px; color: var(--text-muted);">
+              Loading episodes from agent_memory_swarm...
+            </div>
           </div>
         </div>
       </div>
@@ -858,218 +847,198 @@
   </div>
 
   <!-- ============================================================== -->
-  <!-- PAGE B: SANDBOX LAB (DEMONSTRATION & VALIDATION ENVIRONMENT) -->
+  <!-- PAGE B: SANDBOX LAB -->
   <!-- ============================================================== -->
   <div id="page-sandbox" class="main-container" style="display: none;">
 
-    <!-- Isolation Warning Banner -->
-    <div class="card" style="margin-bottom: 20px; border-left: 4px solid var(--accent); background: #fafbff;">
-      <div style="display: flex; align-items: center; justify-content: space-between;">
+    <!-- Sandbox Header Bar -->
+    <div class="card" style="margin-bottom: 16px; border-left: 3px solid var(--accent);">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px;">
         <div>
           <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="badge badge-accent">ISOLATED SANDBOX LAB</span>
-            <span style="font-size: 14px; font-weight: 700; color: var(--text);">Verified End-to-End Recovery Validation</span>
+            <span class="badge badge-accent">Isolated sandbox</span>
+            <span style="font-size: 13px; font-weight: 600; color: var(--text);">Controlled fault injection &amp; recovery verification</span>
           </div>
           <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-            Controlled demonstration environment executing real operations strictly inside <code>sandbox_repo/</code>. Connected production repositories will <b>never</b> be modified.
+            Executes real Git and <code>unittest</code> subprocesses strictly inside <code>sandbox_repo/</code>. Connected repositories are never modified.
           </p>
         </div>
-        <button id="btn-sb-reset" class="btn btn-secondary btn-sm" onclick="initSandboxBaseline(event)">↻ Reset Clean Baseline</button>
+        <button id="btn-sb-reset" class="btn btn-secondary btn-sm" onclick="initSandboxBaseline(event)">Reset clean baseline</button>
       </div>
     </div>
 
-    <!-- Sandbox State Header Bar -->
-    <div class="grid-4" style="margin-bottom: 20px;">
+    <!-- Sandbox State Telemetry -->
+    <div class="grid-4" style="margin-bottom: 16px;">
       <div class="kpi-tile">
         <div class="kpi-label">Repository</div>
         <div class="kpi-value" style="font-size: 14px; font-family: var(--font-mono);">sandbox_repo/</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Baseline Revision</div>
-        <div class="kpi-value" id="sb-baseline-sha" style="font-size: 14px; font-family: var(--font-mono);">git 9b204f0</div>
+        <div class="kpi-label">Baseline revision</div>
+        <div class="kpi-value" id="sb-baseline-sha" style="font-size: 14px; font-family: var(--font-mono);">—</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Sandbox State</div>
-        <div class="kpi-value" id="sb-state-badge" style="font-size: 14px;">[READY]</div>
+        <div class="kpi-label">Sandbox state</div>
+        <div class="kpi-value" id="sb-state-badge" style="font-size: 14px;">Uninitialized</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-label">Test Suite Result</div>
-        <div class="kpi-value" id="sb-test-status" style="font-size: 14px; color: var(--success);">Exit 0 &bull; 100% Pass</div>
+        <div class="kpi-label">Test suite status</div>
+        <div class="kpi-value" id="sb-test-status" style="font-size: 14px;">—</div>
       </div>
     </div>
 
-    <!-- 5-Step Stepper Header -->
+    <!-- 5-Step Progress Rail -->
     <div class="stepper">
-      <div class="step-item" id="step-badge-1"><span>1. Baseline</span></div>
-      <div class="step-item" id="step-badge-2"><span>2. Inject Regression</span></div>
-      <div class="step-item" id="step-badge-3"><span>3. FalkorDB Diagnosis</span></div>
-      <div class="step-item" id="step-badge-4"><span>4. Review Recovery</span></div>
-      <div class="step-item" id="step-badge-5"><span>5. Revert & Verify</span></div>
+      <div class="step-item" id="step-badge-1">1. Baseline</div>
+      <div class="step-item" id="step-badge-2">2. Inject regression</div>
+      <div class="step-item" id="step-badge-3">3. FalkorDB diagnosis</div>
+      <div class="step-item" id="step-badge-4">4. Review recovery</div>
+      <div class="step-item" id="step-badge-5">5. Revert &amp; verify</div>
     </div>
 
-    <!-- Step Action Cards Grid -->
-    <div class="grid-3" style="margin-bottom: 20px;">
-      <!-- Step 2: Inject -->
+    <!-- Scenario A Cards -->
+    <div class="grid-3" style="margin-bottom: 16px;">
       <div class="card">
-        <div style="font-size: 11px; font-weight: 700; color: var(--danger); margin-bottom: 4px;">STEP 2: CONTROLLED REGRESSION</div>
-        <div style="font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px;">Inject Breaking Bug & Commit</div>
-        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">Modifies <code>charge_card()</code> with uninitialized multiplier, commits as Soyam, runs tests live.</div>
-        <button id="btn-sb-inject" class="btn btn-danger" style="width: 100%;" onclick="injectSandboxBug(event)">🚨 Break Code & Run Tests</button>
+        <div style="font-size: 12px; font-weight: 600; color: var(--danger); margin-bottom: 4px;">Step 2 — Controlled regression</div>
+        <div style="font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px;">Inject breaking bug &amp; commit</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Modifies <code>charge_card()</code> with uninitialized multiplier, commits to sandbox Git, and runs tests.</div>
+        <button id="btn-sb-inject" class="btn btn-danger" style="width: 100%;" onclick="injectSandboxBug(event)">Break code &amp; run tests</button>
       </div>
 
-      <!-- Step 3: Diagnose -->
       <div class="card">
-        <div style="font-size: 11px; font-weight: 700; color: var(--accent); margin-bottom: 4px;">STEP 3: GRAPHBLAS TRAVERSAL</div>
-        <div style="font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px;">FalkorDB Blast Radius Diagnosis</div>
-        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">Traverses upstream callers (<code>process_payment</code> & <code>checkout_cart</code>) and attributes commit blame.</div>
-        <button id="btn-sb-diagnose" class="btn btn-primary" style="width: 100%;" onclick="diagnoseSandboxFault(event)">🔍 Diagnose Blast Radius</button>
+        <div style="font-size: 12px; font-weight: 600; color: var(--accent); margin-bottom: 4px;">Step 3 — GraphBLAS traversal</div>
+        <div style="font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px;">FalkorDB blast radius diagnosis</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Traverses upstream callers (<code>process_payment</code> &amp; <code>checkout_cart</code>) and attributes blame.</div>
+        <button id="btn-sb-diagnose" class="btn btn-primary" style="width: 100%;" onclick="diagnoseSandboxFault(event)">Diagnose blast radius</button>
       </div>
 
-      <!-- Step 5: Revert & Verify -->
       <div class="card">
-        <div style="font-size: 11px; font-weight: 700; color: var(--success); margin-bottom: 4px;">STEP 5: VERIFIED RECOVERY</div>
-        <div style="font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px;">Execute Git Revert & Prove Pass</div>
-        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">Executes genuine <code>git revert</code> in sandbox, reruns tests, confirms return to 100% GREEN (Exit 0).</div>
-        <button id="btn-sb-revert" class="btn btn-success" style="width: 100%;" onclick="revertAndVerifySandbox(event)">⚡ Revert & Verify Pass</button>
+        <div style="font-size: 12px; font-weight: 600; color: var(--success); margin-bottom: 4px;">Step 5 — Verified recovery</div>
+        <div style="font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px;">Execute Git revert &amp; verify pass</div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Runs <code>git revert</code> in sandbox, re-executes tests, and confirms exit code 0.</div>
+        <button id="btn-sb-revert" class="btn btn-success" style="width: 100%;" onclick="revertAndVerifySandbox(event)">Revert &amp; verify pass</button>
       </div>
     </div>
 
-    <!-- Scenario Comparison: Whole-Commit Revert vs Targeted Function Patch -->
-    <div class="card" style="margin-bottom: 20px; border: 1px solid var(--accent-border); background: #fbfdff;">
+    <!-- Scenario B: Targeted Patch -->
+    <div class="card" style="margin-bottom: 16px;">
       <div class="card-header">
         <div>
-          <div class="card-title">🔬 Scenario B: Targeted Function Patch (Preserves Unrelated Features)</div>
-          <div class="card-desc">Demonstrates that when a commit includes both a defect AND an unrelated feature (e.g. structured audit logging), GraphOps preserves the feature while fixing the defect. Whole-commit <code>git revert</code> would discard the feature.</div>
+          <div class="card-title">Scenario B: Targeted function patch (preserves unrelated features)</div>
+          <div class="card-desc">When a commit mixes a regression with a new feature (structured audit logging), GraphOps isolates the defect without discarding the feature.</div>
         </div>
-        <span id="sb-mixed-badge" class="badge badge-accent">Interactive Demo</span>
+        <span id="sb-mixed-badge" class="badge badge-subtle">Ready</span>
       </div>
-      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-        <button id="btn-sb-mixed-1" class="btn btn-secondary btn-sm" onclick="injectSandboxMixedBug(event)">1. Inject Bug + Audit Logger</button>
-        <button id="btn-sb-mixed-2" class="btn btn-secondary btn-sm" onclick="proposeSandboxTargetedFix(event)">2. Propose Targeted Patch</button>
-        <button id="btn-sb-mixed-3" class="btn btn-success btn-sm" onclick="applyAndVerifySandboxTargetedFix(event)">3. Apply & Verify Pass (Keeps Audit)</button>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <button id="btn-sb-mixed-1" class="btn btn-secondary btn-sm" onclick="injectSandboxMixedBug(event)">1. Inject bug + audit logger</button>
+        <button id="btn-sb-mixed-2" class="btn btn-secondary btn-sm" onclick="proposeSandboxTargetedFix(event)">2. Propose targeted patch</button>
+        <button id="btn-sb-mixed-3" class="btn btn-success btn-sm" onclick="applyAndVerifySandboxTargetedFix(event)">3. Apply &amp; verify pass</button>
       </div>
     </div>
 
-    <!-- Active Step Evidence & Diagnostic Box -->
-    <div class="card" style="margin-bottom: 20px;">
+    <!-- Active Diagnostic Output -->
+    <div class="card" style="margin-bottom: 16px;">
       <div class="card-header">
-        <div class="card-title">
-          <span>Active Step Diagnostic Output & Blast Radius</span>
-        </div>
-        <span id="sb-evidence-badge" class="badge badge-subtle">READY</span>
+        <div class="card-title">Diagnostic output &amp; blast radius</div>
+        <span id="sb-evidence-badge" class="badge badge-subtle">Idle</span>
       </div>
-      <div id="sb-diagnostic-content" style="font-size: 13px; line-height: 1.5;">
-        <div style="color: var(--text-muted); padding: 24px; text-align: center;">
-          Click "Break Code & Run Tests" to begin the controlled validation cycle.
+      <div id="sb-diagnostic-content" style="font-size: 12px; line-height: 1.5;">
+        <div style="color: var(--text-muted); padding: 20px; text-align: center;">
+          Run "Reset clean baseline" or "Break code &amp; run tests" to begin a validation cycle.
         </div>
       </div>
     </div>
 
-    <!-- Collapsible Panels: Audit Evidence & Terminal Stream -->
+    <!-- Audit Evidence & Terminal Stream -->
     <div class="grid-2">
-      <!-- FalkorDB Proof Accordion -->
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🛡️ FalkorDB Cryptographic Audit Proof</div>
-          <span id="sb-audit-status-badge" class="badge badge-subtle">Awaiting Run</span>
+          <div class="card-title">FalkorDB audit proof</div>
+          <span id="sb-audit-status-badge" class="badge badge-subtle">Awaiting run</span>
         </div>
         <div id="sb-audit-proof-box" style="font-size: 12px; color: var(--text); line-height: 1.5;">
-          <div style="color: var(--text-muted); padding: 18px 0; text-align: center;">
-            Verified <code>:RecoveryAction</code> and persistent <code>:Episode</code> nodes will render here upon successful verification.
+          <div style="color: var(--text-muted); padding: 16px 0; text-align: center;">
+            Verified <code>:RecoveryAction</code> and <code>:Episode</code> records appear here after a passing test verification.
           </div>
         </div>
       </div>
 
-      <!-- Expandable Terminal Console -->
       <div class="card">
         <div class="card-header">
-          <div class="card-title">🖥️ Subprocess Test Execution Stream</div>
+          <div class="card-title">Subprocess execution log</div>
           <button class="btn-link" onclick="clearTerminalBox()">Clear</button>
         </div>
-        <pre id="sb-terminal-box" class="code-block" style="height: 180px; overflow-y: auto;">[Sandbox Ready] Awaiting execution...</pre>
+        <pre id="sb-terminal-box" class="code-block" style="height: 180px; overflow-y: auto;">[Sandbox idle]</pre>
       </div>
     </div>
 
   </div>
 
   <!-- ============================================================== -->
-  <!-- MODALS & DRAWERS -->
+  <!-- MODALS -->
   <!-- ============================================================== -->
 
   <!-- Evidence-Based Diagnosis & Human-Approved Targeted Recovery Modal -->
   <div id="modal-revert-approval" class="modal-overlay" style="display: none;">
-    <div class="modal-box" style="max-width: 680px; max-height: 90vh; overflow-y: auto;">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+    <div class="modal-box" style="max-width: 680px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
         <div>
-          <div style="font-size: 16px; font-weight: 700; color: var(--text);">Evidence-Based Diagnosis & Targeted Recovery</div>
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Review failure localization, candidate commit attribution, and verified minimal patch.</div>
+          <div style="font-size: 15px; font-weight: 600; color: var(--text);">Evidence-based diagnosis &amp; targeted recovery</div>
+          <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Inspect failure localization, candidate diff hunk, and minimal patch before authorizing.</div>
         </div>
-        <button class="btn-link" onclick="cancelRecoveryProposal()">✕</button>
+        <button class="btn-link" onclick="cancelRecoveryProposal()">Close</button>
       </div>
 
-      <!-- Warning if Manual Review is Required -->
-      <div id="modal-manual-review-alert" style="display: none; background: #fffbeb; border: 1px solid #fde68a; padding: 10px; border-radius: var(--radius-sm); color: #b45309; font-size: 12px; margin-bottom: 12px;">
-        <b>⚠️ Manual Review Required:</b> <span id="modal-manual-review-reason">Ambiguity or interface drift detected. Automated patch application disabled.</span>
+      <div id="modal-manual-review-alert" style="display: none; background: var(--warning-soft); border: 1px solid var(--warning-border); padding: 10px; border-radius: var(--radius-sm); color: var(--warning); font-size: 12px; margin-bottom: 12px;">
+        <strong>Manual review required:</strong> <span id="modal-manual-review-reason">Ambiguity or interface drift detected. Automated patch application disabled.</span>
       </div>
 
-      <!-- Section 1: Failure Evidence -->
       <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm); font-size: 12px; margin-bottom: 12px;">
-        <div style="font-weight: 700; color: var(--danger); font-size: 11px; margin-bottom: 4px;">1. FAILURE LOCALIZATION EVIDENCE</div>
-        <div><b>Failing Function:</b> <code id="modal-target-func">charge_card</code> in <code id="modal-target-file">src/payment_gateway.py</code></div>
-        <div style="margin-top: 4px;"><b>Exception:</b> <code id="modal-target-error" style="color: var(--danger);">TypeError: unsupported operand type(s)</code></div>
-        <div style="margin-top: 4px; font-size: 11px; color: var(--text-muted);">
-          <b>Blast Radius:</b> <span id="modal-blast-count">4</span> upstream callers impacted via FalkorDB reverse call graph traversal.
+        <div style="font-weight: 600; color: var(--danger); margin-bottom: 4px;">1. Failure localization</div>
+        <div>Failing function: <code id="modal-target-func">charge_card</code> in <code id="modal-target-file">src/payment_gateway.py</code></div>
+        <div style="margin-top: 4px;">Exception: <code id="modal-target-error" style="color: var(--danger);">TypeError</code></div>
+        <div style="margin-top: 4px; color: var(--text-muted);">
+          Blast radius: <span id="modal-blast-count">0</span> upstream callers via reverse call graph traversal.
         </div>
       </div>
 
-      <!-- Section 2: Candidate Commit Analysis -->
       <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm); font-size: 12px; margin-bottom: 12px;">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-          <span style="font-weight: 700; color: var(--warning); font-size: 11px;">2. SUSPECTED CANDIDATE COMMIT (AST DIFF ATTRIBUTION)</span>
-          <span id="modal-candidate-confidence" class="badge badge-warning">HIGH CONFIDENCE</span>
+          <span style="font-weight: 600; color: var(--warning);">2. Candidate commit</span>
+          <span id="modal-candidate-confidence" class="badge badge-warning">HIGH</span>
         </div>
-        <div><b>Commit:</b> <code id="modal-target-commit">86e6fd7</code> &bull; <span id="modal-target-author">Soyam (soyam@graphops.dev)</span></div>
-        <div style="margin-top: 4px; color: var(--text-muted);" id="modal-candidate-why">Directly modified lines inside target function.</div>
-        
-        <!-- Diff Hunk -->
+        <div>Commit <code id="modal-target-commit">HEAD</code> &middot; <span id="modal-target-author">Author</span></div>
+        <div style="margin-top: 4px; color: var(--text-muted);" id="modal-candidate-why">Modified target function.</div>
         <div style="margin-top: 8px;">
-          <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 2px;">Exact Diff Hunk Affecting Function:</div>
-          <pre id="modal-diff-hunk" style="background: #0f172a; color: #f8fafc; padding: 8px 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px; max-height: 100px; overflow-y: auto; white-space: pre-wrap; margin: 0;">@@ -235,5 +235,8 @@</pre>
+          <pre id="modal-diff-hunk" class="code-block" style="max-height: 100px; overflow-y: auto; font-size: 11px;">Diff hunk</pre>
         </div>
       </div>
 
-      <!-- Section 3: Proposed Targeted Fix -->
       <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm); font-size: 12px; margin-bottom: 12px;">
-        <div style="font-weight: 700; color: var(--success); font-size: 11px; margin-bottom: 4px;">3. PROPOSED TARGETED FIX (MINIMAL UNIFIED DIFF)</div>
-        <div style="margin-bottom: 6px;" id="modal-patch-summary">Corrects invalid fee multiplier while strictly preserving unrelated logging and improvements.</div>
-        
+        <div style="font-weight: 600; color: var(--success); margin-bottom: 4px;">3. Proposed minimal unified diff</div>
+        <div style="margin-bottom: 6px;" id="modal-patch-summary">Targeted patch</div>
         <div id="modal-preserved-features-box" style="margin-bottom: 6px; font-size: 11px; color: var(--accent); display: none;">
-          <b>✓ Preserved Unrelated Changes:</b> <span id="modal-preserved-features">Preserved structured audit/logging operations</span>
+          Preserved changes: <span id="modal-preserved-features"></span>
         </div>
-
-        <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 2px;">Proposed Unified Diff:</div>
-        <pre id="modal-unified-diff" style="background: #0f172a; color: #38bdf8; padding: 10px; border-radius: 4px; font-family: var(--font-mono); font-size: 11px; max-height: 140px; overflow-y: auto; white-space: pre-wrap; margin: 0;">--- a/src/payment_gateway.py
-+++ b/src/payment_gateway.py</pre>
-
+        <pre id="modal-unified-diff" class="code-block" style="max-height: 140px; overflow-y: auto; font-size: 11px;">--- a/file
++++ b/file</pre>
         <div style="margin-top: 6px; font-size: 11px; color: var(--text-muted);">
-          <b>Verification Test:</b> <code id="modal-tests-to-run">python -m unittest discover tests/</code>
+          Verification command: <code id="modal-tests-to-run">python -m unittest discover tests/</code>
         </div>
       </div>
 
-      <!-- Section 4: Explicit Human Approval -->
-      <div style="margin-bottom: 16px; padding: 10px; border: 1px dashed var(--border); border-radius: var(--radius-sm);">
+      <div style="margin-bottom: 14px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);">
         <label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; cursor: pointer;">
           <input type="checkbox" id="revert-confirm-check" style="margin-top: 2px;" onchange="toggleRevertSubmitBtn(this.checked)">
-          <span><b>Explicit Human Approval:</b> I have inspected the failure localization, candidate diff hunk, and proposed patch. I authorize applying this minimal targeted fix to the repository.</span>
+          <span><strong>Explicit approval:</strong> I have reviewed the failure localization, diff hunk, and proposed minimal patch, and authorize applying it.</span>
         </label>
       </div>
 
-      <!-- Action Buttons -->
       <div style="display: flex; justify-content: space-between; align-items: center;">
-        <button class="btn btn-secondary btn-sm" onclick="toggleFullDiffView()">🔍 Review Full Diff</button>
-        <div style="display: flex; gap: 10px;">
+        <button class="btn btn-secondary btn-sm" onclick="toggleFullDiffView()">Expand diff</button>
+        <div style="display: flex; gap: 8px;">
           <button class="btn btn-secondary" onclick="cancelRecoveryProposal()">Cancel</button>
-          <button id="btn-confirm-revert" class="btn btn-primary" disabled onclick="submitApprovedRecovery()">⚡ Apply Targeted Fix</button>
+          <button id="btn-confirm-revert" class="btn btn-primary" disabled onclick="submitApprovedRecovery()">Apply targeted fix</button>
         </div>
       </div>
     </div>
@@ -1079,35 +1048,31 @@
   <div id="modal-github-auth" class="modal-overlay" style="display: none;">
     <div class="modal-box">
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
-        <div style="font-size: 15px; font-weight: 700; color: var(--text);">GitHub Account Connection</div>
-        <button class="btn-link" onclick="closeGitHubDrawer()">✕</button>
+        <div style="font-size: 14px; font-weight: 600; color: var(--text);">Connect GitHub account</div>
+        <button class="btn-link" onclick="closeGitHubDrawer()">Close</button>
       </div>
-      <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">
-        Connect your GitHub account to index repositories and enable live CI/CD webhook failure tracking.
-      </p>
       <div style="margin-bottom: 12px;">
-        <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">GitHub Username</label>
+        <label style="font-size: 12px; font-weight: 500; color: var(--text-muted); display: block; margin-bottom: 4px;">GitHub username</label>
         <input type="text" id="gh-input-username" class="input" value="Soyam-Patra" placeholder="e.g. Soyam-Patra">
       </div>
       <div style="margin-bottom: 16px;">
-        <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">Personal Access Token (PAT) <span style="font-weight: 400;">(Optional for public repos)</span></label>
-        <input type="password" id="gh-input-pat" class="input input-mono" placeholder="ghp_xxxxxxxxxxxx">
+        <label style="font-size: 12px; font-weight: 500; color: var(--text-muted); display: block; margin-bottom: 4px;">Personal access token (optional for public repos)</label>
+        <input type="password" id="gh-input-pat" class="input input-mono" placeholder="ghp_...">
       </div>
-      <div style="display: flex; justify-content: flex-end; gap: 10px;">
-        <button class="btn btn-secondary" onclick="quickDemoAuth()">Instant Connect @Soyam-Patra</button>
-        <button class="btn btn-primary" onclick="submitGitHubAuth()">Connect Account</button>
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="btn btn-secondary" onclick="quickDemoAuth()">Use @Soyam-Patra</button>
+        <button class="btn btn-primary" onclick="submitGitHubAuth()">Connect</button>
       </div>
     </div>
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast" class="toast">Action completed successfully</div>
+  <div id="toast" class="toast">Action completed</div>
 
   <!-- ============================================================== -->
-  <!-- JAVASCRIPT LOGIC & STATE CONTROLLERS -->
+  <!-- JAVASCRIPT CONTROLLERS -->
   <!-- ============================================================== -->
   <script>
-    // Application Global State
     let currentMainTab = 'codebases';
     let currentDetailTab = 'overview';
     let visNetwork = null;
@@ -1121,20 +1086,20 @@
       const badge = document.getElementById('detail-sync-badge');
       if (pill) {
         if (isOnline) {
-          pill.innerHTML = `<span class="status-dot online"></span><span>FalkorDB Online</span>`;
+          pill.innerHTML = `<span class="status-dot online"></span><span>FalkorDB online</span>`;
           pill.title = 'Keyspaces: codebase_graph, agent_memory_swarm, company_brain';
         } else {
-          pill.innerHTML = `<span class="status-dot error"></span><span>FalkorDB Offline (AST Fallback)</span>`;
+          pill.innerHTML = `<span class="status-dot error"></span><span>FalkorDB offline (AST fallback)</span>`;
           pill.title = errorMsg || 'FalkorDB connection unavailable; using live AST parser snapshot';
         }
       }
       if (badge) {
         if (isOnline) {
           badge.className = 'badge badge-success';
-          badge.innerText = 'FalkorDB Synchronized';
+          badge.innerText = 'FalkorDB synced';
         } else {
           badge.className = 'badge badge-warning';
-          badge.innerText = 'Live AST Parsed (DB Offline)';
+          badge.innerText = 'AST parsed (DB offline)';
         }
       }
     }
@@ -1155,16 +1120,41 @@
         const bnContainer = document.getElementById('bottlenecks-list-container');
         if (data.critical_bottlenecks && data.critical_bottlenecks.length > 0) {
           bnContainer.innerHTML = data.critical_bottlenecks.slice(0, 4).map(b => `
-            <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--surface-subtle); border-radius: var(--radius-sm); font-size: 12px;">
-              <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="ledger-row" style="cursor: pointer;" onclick="traceBottleneck('${b.function_name}')">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
                 <span style="font-family: var(--font-mono); font-weight: 600;">${b.function_name}</span>
-                <span style="color: var(--text-muted); font-size: 11px;">(${b.file || 'src'})</span>
+                <span style="color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${b.file || 'src'}</span>
               </div>
               <span class="badge badge-subtle">in-degree: ${b.in_degree || b.callers_count || 1}</span>
             </div>
           `).join('');
         } else {
-          bnContainer.innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">No multi-caller function bottlenecks detected in this repository.</div>`;
+          bnContainer.innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">No multi-caller bottlenecks detected in this repository.</div>`;
+        }
+
+        const rcContainer = document.getElementById('recent-commits-container');
+        if (rcContainer) {
+          const commits = data.recent_commits || [];
+          if (commits.length > 0) {
+            rcContainer.innerHTML = commits.slice(0, 5).map(c => `
+              <div class="ledger-row">
+                <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                  <span class="badge badge-subtle">${c.sha || 'HEAD'}</span>
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${c.message || ''}</span>
+                </div>
+                <span style="color: var(--text-muted); font-size: 11px; white-space: nowrap;">${c.author || ''}</span>
+              </div>
+            `).join('');
+          } else if (data.latest_commit) {
+            rcContainer.innerHTML = `
+              <div class="ledger-row">
+                <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                  <span class="badge badge-subtle">${(data.latest_commit.sha || 'HEAD').substring(0, 7)}</span>
+                  <span>${data.latest_commit.message || 'Indexed'}</span>
+                </div>
+                <span style="color: var(--text-muted); font-size: 11px;">${data.latest_commit.date || ''}</span>
+              </div>`;
+          }
         }
       } else if (data.status === 'ERROR') {
         document.getElementById('kpi-functions').innerText = '—';
@@ -1172,11 +1162,11 @@
         document.getElementById('kpi-files').innerText = '—';
         document.getElementById('kpi-incidents').innerText = '—';
         document.getElementById('detail-last-rev').innerText = 'Revision: Unavailable';
-        document.getElementById('bottlenecks-list-container').innerHTML = `<div style="padding: 14px; background: var(--danger-soft); border: 1px solid var(--danger-border); border-radius: var(--radius-sm); color: var(--danger); font-size: 12px;"><b>Backend Error:</b> ${data.error || 'Failed to load repository metrics'}</div>`;
+        document.getElementById('bottlenecks-list-container').innerHTML = `<div style="padding: 12px; background: var(--danger-soft); color: var(--danger); font-size: 12px;"><strong>Backend error:</strong> ${data.error || 'Failed to load repository metrics'}</div>`;
+        document.getElementById('recent-commits-container').innerHTML = `<div style="padding: 12px; color: var(--text-muted); font-size: 12px;">Select a repository above to parse its Git history.</div>`;
       }
     }
 
-    // Toast Notification helper
     function showToast(msg, isError = false) {
       const t = document.getElementById('toast');
       t.innerText = msg;
@@ -1185,8 +1175,7 @@
       setTimeout(() => { t.style.display = 'none'; }, 3400);
     }
 
-    // Button loading helper for responsive visual feedback
-    function setButtonLoading(btn, isLoading, loadingText = '⏳ Working...') {
+    function setButtonLoading(btn, isLoading, loadingText = 'Working...') {
       if (!btn) return;
       if (isLoading) {
         if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
@@ -1201,15 +1190,12 @@
       }
     }
 
-    // Main Navigation Tabs (Codebases vs Sandbox Lab)
     function switchMainTab(tab) {
       currentMainTab = tab;
       document.getElementById('nav-btn-codebases').classList.toggle('active', tab === 'codebases');
       document.getElementById('nav-btn-sandbox').classList.toggle('active', tab === 'sandbox');
-
       document.getElementById('page-codebases').style.display = tab === 'codebases' ? 'block' : 'none';
       document.getElementById('page-sandbox').style.display = tab === 'sandbox' ? 'block' : 'none';
-
       if (tab === 'sandbox') {
         checkSandboxStatus();
       } else {
@@ -1217,7 +1203,6 @@
       }
     }
 
-    // Codebases Secondary Tabs
     function switchDetailTab(subtab) {
       currentDetailTab = subtab;
       document.querySelectorAll('.sec-tab-btn').forEach(b => b.classList.remove('active'));
@@ -1234,6 +1219,8 @@
         loadCodebaseIncidents();
       } else if (subtab === 'audit') {
         loadAuditTrail();
+      } else if (subtab === 'query') {
+        loadMemoryEpisodes();
       }
     }
 
@@ -1249,17 +1236,17 @@
       document.getElementById('view-repo-list').style.display = 'none';
       document.getElementById('view-codebase-detail').style.display = 'block';
 
-      // Clear previous repo's stale metrics & canvas while loading
       document.getElementById('kpi-functions').innerText = '...';
       document.getElementById('kpi-calls').innerText = '...';
       document.getElementById('kpi-files').innerText = '...';
       document.getElementById('kpi-incidents').innerText = '...';
       document.getElementById('detail-last-rev').innerText = 'Revision: Syncing...';
-      document.getElementById('bottlenecks-list-container').innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">Analyzing AST & call graph for ${repoName}...</div>`;
+      document.getElementById('bottlenecks-list-container').innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">Analyzing AST and call graph for ${repoName}...</div>`;
+      document.getElementById('recent-commits-container').innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">Loading commit history...</div>`;
       const syncBadge = document.getElementById('detail-sync-badge');
       if (syncBadge) {
         syncBadge.className = 'badge badge-subtle';
-        syncBadge.innerText = 'Syncing Repository...';
+        syncBadge.innerText = 'Syncing repository...';
       }
       if (visNetwork) {
         visNetwork.destroy();
@@ -1299,7 +1286,7 @@
           `;
           renderRepoGrid(data.repos || []);
         } else {
-          container.innerHTML = `<button class="btn btn-secondary btn-sm" onclick="openGitHubDrawer()">🔗 Connect GitHub</button>`;
+          container.innerHTML = `<button class="btn btn-secondary btn-sm" onclick="openGitHubDrawer()">Connect GitHub</button>`;
           quickDemoAuth();
         }
       } catch (e) {
@@ -1312,7 +1299,7 @@
       _cachedRepos = repos || [];
       const grid = document.getElementById('repos-grid-container');
       if (!_cachedRepos || _cachedRepos.length === 0) {
-        grid.innerHTML = `<div class="card" style="text-align:center; padding: 40px; color: var(--text-muted); grid-column: 1 / -1;">No repositories available. Connect your account or index a direct path.</div>`;
+        grid.innerHTML = `<div class="card" style="text-align:center; padding: 32px; color: var(--text-muted); grid-column: 1 / -1;">No repositories available. Connect your account or index a path.</div>`;
         return;
       }
 
@@ -1322,20 +1309,20 @@
           <div class="repo-card ${isMonitored ? 'active-monitored' : ''}">
             <div>
               <div class="repo-name">
-                <span>📦</span>
+                <svg class="icon" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
                 <span>${r.full_name || r.name}</span>
-                ${isMonitored ? '<span class="badge badge-accent">Active Monitored</span>' : ''}
+                ${isMonitored ? '<span class="badge badge-accent">Primary</span>' : ''}
               </div>
               <div class="repo-desc">${r.description || 'No description provided.'}</div>
             </div>
             <div>
               <div class="repo-meta" style="margin-bottom: 12px;">
-                <span>● ${r.language || 'Python'}</span>
-                <span>branch: ${r.default_branch || 'main'}</span>
-                <span>⭐ ${r.stars || 5}</span>
+                <span>${r.language || 'Python'}</span>
+                <span>${r.default_branch || 'main'}</span>
+                <span>${r.stars || 0} stars</span>
               </div>
               <button class="btn ${isMonitored ? 'btn-primary' : 'btn-secondary'} btn-sm" style="width: 100%;" onclick="selectRepoByIndex(${idx})">
-                Inspect Codebase &rarr;
+                Inspect codebase &rarr;
               </button>
             </div>
           </div>
@@ -1350,12 +1337,9 @@
     }
 
     function inspectRepo(name, url) {
-      // 1. Instantly navigate to Codebase Detail View (skip initial overview fetch if cloning/parsing a repo URL)
       showCodebaseDetailView(name, url || '', Boolean(url));
-
-      // 2. If a Git clone URL is present, parse & monitor it and then populate real metrics/graph
       if (url) {
-        showToast(`Fetching & parsing AST for ${name}...`);
+        showToast(`Fetching and parsing AST for ${name}...`);
         fetch('/api/github/monitor-repo', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -1375,8 +1359,8 @@
               loadCodebaseGraph();
             }
             showToast(data.falkordb_online !== false
-              ? `✓ ${name} indexed into FalkorDB!`
-              : `✓ ${name} parsed (${data.monitored_repo?.files_count || 0} files, ${data.monitored_repo?.functions_count || 0} functions)`);
+              ? `Indexed ${name} into FalkorDB.`
+              : `Parsed ${name}: ${data.monitored_repo?.files_count || 0} files, ${data.monitored_repo?.functions_count || 0} functions.`);
           } else {
             const errMsg = data.message || data.error || 'Repository monitoring failed';
             showToast(`Failed to inspect ${name}: ${errMsg}`, true);
@@ -1401,7 +1385,7 @@
         });
         const data = await res.json();
         if (data.status === 'SUCCESS') {
-          showToast(`Indexed ${data.parsed_summary.functions} functions & ${data.parsed_summary.calls} calls!`);
+          showToast(`Indexed ${data.parsed_summary.functions} functions and ${data.parsed_summary.calls} calls.`);
           toggleIngestDrawer();
           showCodebaseDetailView(data.repository || 'graphops', pathVal, true);
           if (data.overview) {
@@ -1419,12 +1403,8 @@
       }
     }
 
-    function openGitHubDrawer() {
-      document.getElementById('modal-github-auth').style.display = 'flex';
-    }
-    function closeGitHubDrawer() {
-      document.getElementById('modal-github-auth').style.display = 'none';
-    }
+    function openGitHubDrawer() { document.getElementById('modal-github-auth').style.display = 'flex'; }
+    function closeGitHubDrawer() { document.getElementById('modal-github-auth').style.display = 'none'; }
 
     async function quickDemoAuth() {
       const res = await fetch('/api/github/connect', {
@@ -1470,7 +1450,7 @@
     }
 
     // ==============================================================
-    // CODEBASE DETAIL: OVERVIEW, GRAPH, INCIDENTS, RECOVERY
+    // CODEBASE DETAIL: OVERVIEW, GRAPH, BLAST RADIUS, INCIDENTS, QUERY
     // ==============================================================
     async function loadCodebaseOverview() {
       try {
@@ -1485,7 +1465,7 @@
 
     async function resyncCodebaseGraph(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-resync-codebase');
-      setButtonLoading(btn, true, '↻ Re-indexing...');
+      setButtonLoading(btn, true, 'Re-indexing...');
       showToast(`Re-indexing ${currentMonitoredRepo || 'codebase'} AST...`);
       try {
         let data;
@@ -1515,12 +1495,61 @@
           if (currentDetailTab === 'graph') {
             await loadCodebaseGraph();
           }
-          showToast(`✓ ${currentMonitoredRepo} synchronized!`);
+          showToast(`Synchronized ${currentMonitoredRepo}.`);
         } else {
           showToast('Re-index failed: ' + (data.message || data.error || 'Error'), true);
         }
       } catch (e) {
         showToast('Re-index network error: ' + e.message, true);
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    }
+
+    function traceBottleneck(funcName) {
+      document.getElementById('quick-blast-input').value = funcName;
+      runQuickBlastRadius(null);
+    }
+
+    async function runQuickBlastRadius(evt) {
+      const btn = evt ? evt.currentTarget : null;
+      const funcName = document.getElementById('quick-blast-input').value.trim();
+      const out = document.getElementById('quick-blast-output');
+      if (!funcName) {
+        showToast('Enter a function name to trace.', true);
+        return;
+      }
+      setButtonLoading(btn, true, 'Tracing...');
+      try {
+        const res = await fetch('/api/codebase/blast-radius', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ function_name: funcName, max_hops: 4 })
+        });
+        const data = await res.json();
+        if (data.error) {
+          out.innerHTML = `<span style="color: var(--danger);">Error: ${data.error}</span>`;
+          return;
+        }
+        const impacted = data.impacted_functions || [];
+        if (impacted.length === 0) {
+          out.innerHTML = `<code>${funcName}</code> has 0 upstream callers within 4 hops.`;
+          return;
+        }
+        out.innerHTML = `
+          <div style="margin-bottom: 6px; color: var(--text);">
+            <strong>${impacted.length}</strong> upstream caller(s) across <strong>${data.total_affected_files || 1}</strong> file(s) reach <code>${funcName}</code>:
+          </div>
+          <div style="border: 1px solid var(--border); border-radius: var(--radius-sm);">
+            ${impacted.slice(0, 8).map(c => `
+              <div class="ledger-row">
+                <div><code>${c.function_name || c.name || c}</code> <span style="color: var(--text-muted);">${c.file || ''}</span></div>
+                <span class="badge badge-warning">+${c.hops || 1} hop</span>
+              </div>
+            `).join('')}
+          </div>`;
+      } catch (e) {
+        out.innerHTML = `<span style="color: var(--danger);">Network error: ${e.message}</span>`;
       } finally {
         setButtonLoading(btn, false);
       }
@@ -1532,30 +1561,26 @@
         const data = await res.json();
         const container = document.getElementById('topology-canvas');
         if (data.error) {
-          container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-muted); gap:12px; padding:24px; text-align:center;">
-            <div style="font-size:24px;">⚠️</div>
-            <div style="font-weight:600; color:var(--danger);">${data.error}</div>
-            <div style="font-size:12px;">Ensure FalkorDB credentials are valid, then click below to index the codebase into FalkorDB.</div>
-            <button class="btn btn-primary btn-sm" onclick="resyncCodebaseGraph()">⚡ Index Codebase Graph Now</button>
+          container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#8b949e; gap:12px; padding:24px; text-align:center;">
+            <div style="font-weight:600; color:#ff7b72;">${data.error}</div>
+            <div style="font-size:12px;">Click below to parse and render the repository graph.</div>
+            <button class="btn btn-primary btn-sm" onclick="resyncCodebaseGraph(event)">Index codebase graph</button>
           </div>`;
           return;
         }
         if (!data.nodes || data.nodes.length === 0) {
-          container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-muted); gap:12px; padding:24px; text-align:center;">
-            <div style="font-size:24px;">📁</div>
-            <div style="font-weight:600; color:var(--text);">No graph nodes found in FalkorDB codebase_graph.</div>
-            <div style="font-size:12px;">Click below to parse and populate AST functions, files, and dependencies.</div>
-            <button class="btn btn-primary btn-sm" onclick="resyncCodebaseGraph()">⚡ Index Codebase Graph Now</button>
+          container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#8b949e; gap:12px; padding:24px; text-align:center;">
+            <div style="font-weight:600; color:#e6edf3;">No graph nodes indexed yet.</div>
+            <button class="btn btn-primary btn-sm" onclick="resyncCodebaseGraph(event)">Index codebase graph</button>
           </div>`;
           return;
         }
 
         allGraphNodes = data.nodes;
         if (typeof vis === 'undefined') {
-          container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-muted); gap:12px; padding:24px; text-align:center;">
-            <div style="font-size:24px;">📊</div>
-            <div style="font-weight:600; color:var(--text);">Graph Data Ready: ${data.nodes.length} nodes & ${data.edges.length} edges in FalkorDB.</div>
-            <div style="font-size:12px;">Visual canvas library is loading. Refresh or inspect node metrics in the Overview tab.</div>
+          container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#e6edf3; gap:8px; padding:24px; text-align:center;">
+            <div style="font-weight:600;">Graph ready: ${data.nodes.length} nodes and ${data.edges.length} edges.</div>
+            <div style="font-size:12px; color:#8b949e;">Vis.js library unavailable in current browser session.</div>
           </div>`;
           return;
         }
@@ -1585,16 +1610,16 @@
     }
 
     function inspectGraphNode(node) {
-      document.getElementById('inspect-node-type').innerText = (node.group || 'Node').toUpperCase();
+      document.getElementById('inspect-node-type').innerText = node.group || 'Entity';
       const body = document.getElementById('inspector-body');
       body.innerHTML = `
         <div style="margin-bottom: 10px;">
-          <div style="font-weight: 700; font-size: 14px; color: var(--text); font-family: var(--font-mono);">${node.label}</div>
-          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Type: ${node.group || 'Entity'}</div>
+          <div style="font-weight: 600; font-size: 13px; color: var(--text); font-family: var(--font-mono);">${node.label}</div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Kind: ${node.group || 'Entity'}</div>
         </div>
-        <div style="background: var(--surface-subtle); padding: 10px; border-radius: var(--radius-sm); font-size: 12px; margin-bottom: 12px; white-space: pre-wrap;">${node.title || 'No metadata'}</div>
+        <div style="background: var(--surface-subtle); padding: 10px; border-radius: var(--radius-sm); font-size: 12px; font-family: var(--font-mono); margin-bottom: 12px; white-space: pre-wrap;">${node.title || 'No metadata'}</div>
         ${node.group === 'Function' ? `
-          <button class="btn btn-primary btn-sm" style="width: 100%;" onclick="analyzeNodeBlast('${node.label}')">💥 Compute Upstream Blast Radius</button>
+          <button class="btn btn-primary btn-sm" style="width: 100%;" onclick="analyzeNodeBlast('${node.label}')">Compute upstream blast radius</button>
         ` : ''}
       `;
     }
@@ -1608,8 +1633,9 @@
       });
       const data = await res.json();
       const impacted = data.impacted_functions || [];
-      showToast(`Identified ${impacted.length} upstream callers across ${data.total_affected_files || 1} files.`);
-      switchDetailTab('dossier');
+      showToast(`${impacted.length} upstream callers across ${data.total_affected_files || 1} files.`);
+      switchDetailTab('overview');
+      traceBottleneck(funcName);
     }
 
     function onGraphSearchInput(query) {
@@ -1617,13 +1643,13 @@
       const q = query.toLowerCase();
       const found = allGraphNodes.find(n => n.label && n.label.toLowerCase().includes(q));
       if (found) {
-        visNetwork.focus(found.id, { scale: 1.4, animation: { duration: 600, easingFunction: 'easeInOutQuad' } });
+        visNetwork.focus(found.id, { scale: 1.4, animation: { duration: 400, easingFunction: 'easeInOutQuad' } });
         inspectGraphNode(found);
       }
     }
 
     function resetGraphFocus() {
-      if (visNetwork) visNetwork.fit({ animation: { duration: 600 } });
+      if (visNetwork) visNetwork.fit({ animation: { duration: 400 } });
     }
 
     let _cachedIncidents = [];
@@ -1635,7 +1661,7 @@
         _cachedIncidents = data.incidents || [];
 
         if (_cachedIncidents.length === 0) {
-          container.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted);">No active incidents detected. Codebase is healthy.</div>`;
+          container.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted);">No active incidents detected.</div>`;
           return;
         }
 
@@ -1650,8 +1676,8 @@
             </div>
             <div style="font-size: 12px; color: var(--text-muted); margin: 4px 0;">${i.error_message}</div>
             <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 11px;">
-              <span style="color: var(--text-muted);">Candidate Commit: <code>${(i.commit_sha || '86e6fd7').substring(0, 8)}</code></span>
-              <span style="color: var(--accent); font-weight: 600;">Inspect Dossier &rarr;</span>
+              <span style="color: var(--text-muted);">Candidate: <code>${(i.commit_sha || '86e6fd7').substring(0, 8)}</code></span>
+              <span style="color: var(--accent); font-weight: 500;">Open dossier &rarr;</span>
             </div>
           </div>
         `).join('');
@@ -1672,9 +1698,8 @@
       document.getElementById('dossier-failing-file').innerText = file;
       document.getElementById('dossier-err-msg').innerText = error;
       document.getElementById('dossier-candidate-sha').innerText = `git ${(sha || '86e6fd7').substring(0, 8)}`;
-      pendingRevertData = { func, sha: sha || '86e6fd7', incId };
+      pendingRevertData = { func, sha: sha || '86e6fd7', incId, file };
 
-      // Query blast radius
       const res = await fetch('/api/codebase/blast-radius', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -1685,16 +1710,15 @@
 
       const listEl = document.getElementById('dossier-callers-list');
       if (callers.length === 0) {
-        listEl.innerHTML = `<div style="font-size: 12px; color: var(--text-muted);">No upstream callers impacted. Decoupled module.</div>`;
+        listEl.innerHTML = `<div style="font-size: 12px; color: var(--text-muted);">No upstream callers impacted.</div>`;
       } else {
         listEl.innerHTML = callers.map(c => `
-          <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--surface-subtle); border-radius: var(--radius-sm); font-size: 12px;">
+          <div class="ledger-row" style="border: 1px solid var(--border); border-radius: var(--radius-sm);">
             <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--warning);"></span>
               <span style="font-family: var(--font-mono); font-weight: 600;">${c.function_name || c.name || c}</span>
-              <span style="color: var(--text-muted); font-size: 11px;">(${c.file || 'src'})</span>
+              <span style="color: var(--text-muted); font-size: 11px;">${c.file || 'src'}</span>
             </div>
-            <span class="badge badge-warning">${c.hops || 1} Hop Upstream</span>
+            <span class="badge badge-warning">+${c.hops || 1} hop</span>
           </div>
         `).join('');
       }
@@ -1704,7 +1728,7 @@
 
     async function simulateEvent(type, evt) {
       const btn = evt ? evt.currentTarget : null;
-      setButtonLoading(btn, true, type === 'ci_failure' ? '🚨 Simulating CI...' : '📤 Pushing...');
+      setButtonLoading(btn, true, type === 'ci_failure' ? 'Simulating CI...' : 'Pushing...');
       try {
         const func = document.getElementById('sim-func-name').value.trim();
         const file = document.getElementById('sim-file-name').value.trim();
@@ -1726,7 +1750,7 @@
         if (data.status === 'ERROR') {
           showToast('Simulation failed: ' + (data.error || 'Server error'), true);
         } else {
-          showToast(type === 'ci_failure' ? '🚨 CI failure intercepted and recorded in FalkorDB!' : 'Push event ingested into FalkorDB.');
+          showToast(type === 'ci_failure' ? 'CI failure recorded in FalkorDB.' : 'Push event ingested.');
           loadCodebaseIncidents();
           loadCodebaseOverview();
         }
@@ -1743,7 +1767,7 @@
       if (!pendingRevertData) {
         pendingRevertData = { func: 'charge_card', sha: '86e6fd7', incId: 'INC-CI-42', file: 'src/payment_gateway.py' };
       }
-      showToast('Investigating failure evidence & drafting targeted minimal patch...');
+      showToast('Diagnosing failure evidence and drafting minimal patch...');
 
       try {
         const res = await fetch('/api/recovery/diagnose', {
@@ -1765,11 +1789,11 @@
         document.getElementById('modal-target-func').innerText = ev.failing_location?.function || pendingRevertData.func;
         document.getElementById('modal-target-file').innerText = ev.failing_location?.file || pendingRevertData.file || 'src/payment_gateway.py';
         document.getElementById('modal-target-error').innerText = `${ev.exception_type || 'Error'}: ${ev.exception_message || 'Incident detected'}`;
-        document.getElementById('modal-blast-count').innerText = data.blast_radius?.total_impacted_functions || 4;
+        document.getElementById('modal-blast-count').innerText = data.blast_radius?.total_impacted_functions || 0;
 
         document.getElementById('modal-target-commit').innerText = (cand.sha || 'HEAD').substring(0, 8);
         document.getElementById('modal-target-author').innerText = `${cand.author || 'Author'} (${cand.email || ''})`;
-        document.getElementById('modal-candidate-confidence').innerText = `${cand.confidence || 'HIGH'} CONFIDENCE`;
+        document.getElementById('modal-candidate-confidence').innerText = `${cand.confidence || 'HIGH'}`;
         document.getElementById('modal-candidate-why').innerText = cand.why_suspected || 'Modified target function.';
         document.getElementById('modal-diff-hunk').innerText = cand.relevant_diff_hunk || 'Diff hunk not isolated';
 
@@ -1816,25 +1840,21 @@
         await fetch('/api/recovery/cancel', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ ticket_id: currentProposalData.ticket_id, reason: 'Declined by human reviewer' })
+          body: JSON.stringify({ ticket_id: currentProposalData.ticket_id, reason: 'Declined by reviewer' })
         });
       }
-      showToast('Proposal cancelled. Repository working tree remains untouched.');
+      showToast('Proposal cancelled. Working tree untouched.');
     }
 
     function toggleFullDiffView() {
       const diffEl = document.getElementById('modal-unified-diff');
-      if (diffEl.style.maxHeight === 'none') {
-        diffEl.style.maxHeight = '140px';
-      } else {
-        diffEl.style.maxHeight = 'none';
-      }
+      diffEl.style.maxHeight = diffEl.style.maxHeight === 'none' ? '140px' : 'none';
     }
 
     async function submitApprovedRecovery() {
       if (!currentProposalData) return;
       document.getElementById('modal-revert-approval').style.display = 'none';
-      showToast('Applying human-approved targeted patch & executing verification tests...');
+      showToast('Applying approved patch and running verification tests...');
 
       const patch = currentProposalData.proposed_patch || {};
       const res = await fetch('/api/recovery/apply', {
@@ -1853,23 +1873,70 @@
       });
       const data = await res.json();
       if (data.status === 'VERIFIED_SUCCESS') {
-        showToast(`✓ Targeted fix verified! Test suite passed (Exit ${data.exit_code}) & incident marked RESOLVED.`);
+        showToast(`Patch verified (exit ${data.exit_code}). Incident marked resolved.`);
         loadCodebaseIncidents();
         loadCodebaseOverview();
         loadAuditTrail();
         switchDetailTab('audit');
       } else if (data.status === 'VERIFICATION_FAILED') {
-        showToast(`⚠️ Verification tests failed (Exit ${data.exit_code}). Incident kept active.`, true);
+        showToast(`Verification tests failed (exit ${data.exit_code}).`, true);
       } else {
         showToast(`Error: ${data.error || 'Failed to apply patch'}`, true);
+      }
+    }
+
+    // Cypher & Memory Explorer
+    async function runGraphQuery(evt) {
+      const btn = evt ? evt.currentTarget : null;
+      const q = document.getElementById('cypher-query-input').value.trim();
+      const out = document.getElementById('cypher-query-output');
+      if (!q) return;
+      setButtonLoading(btn, true, 'Running...');
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ question: q })
+        });
+        const data = await res.json();
+        out.innerText = JSON.stringify(data, null, 2);
+      } catch (e) {
+        out.innerText = 'Query error: ' + e.message;
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    }
+
+    async function loadMemoryEpisodes() {
+      const container = document.getElementById('memory-episodes-container');
+      try {
+        const res = await fetch('/api/memory/episodes');
+        const data = await res.json();
+        const eps = data.episodes || [];
+        if (eps.length === 0) {
+          container.innerHTML = `<div style="padding: 16px; text-align: center;">No episodic memories stored yet.</div>`;
+          return;
+        }
+        container.innerHTML = eps.map(ep => `
+          <div class="ledger-row" style="align-items: flex-start; flex-direction: column; gap: 4px;">
+            <div style="display: flex; justify-content: space-between; width: 100%;">
+              <span style="font-family: var(--font-mono); font-weight: 600; color: var(--text);">${ep.incident_id || ep.id}</span>
+              <span class="badge ${ep.success ? 'badge-success' : 'badge-danger'}">${ep.success ? 'RESOLVED' : 'FAILED'}</span>
+            </div>
+            <div style="color: var(--text);">${ep.root_cause || ''}</div>
+            <div style="color: var(--text-muted); font-size: 11px;">${ep.action_taken || ''}</div>
+          </div>
+        `).join('');
+      } catch (e) {
+        container.innerHTML = `<div style="padding: 12px; color: var(--danger);">Unavailable: ${e.message}</div>`;
       }
     }
 
     // Sandbox Scenario B handlers
     async function injectSandboxMixedBug(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-mixed-1');
-      setButtonLoading(btn, true, '🚨 Injecting Mixed...');
-      showToast('Injecting mixed commit (Regression + Audit Logging)...');
+      setButtonLoading(btn, true, 'Injecting...');
+      showToast('Injecting mixed commit (regression + audit logging)...');
       try {
         const res = await fetch('/api/sandbox/inject-mixed', { method: 'POST' });
         const data = await res.json();
@@ -1877,17 +1944,17 @@
           showToast('Injection failed: ' + (data.error || 'Server error'), true);
           return;
         }
-        document.getElementById('sb-mixed-badge').innerText = 'Mixed Regression Active';
+        document.getElementById('sb-mixed-badge').innerText = 'Mixed regression active';
         document.getElementById('sb-mixed-badge').className = 'badge badge-danger';
         document.getElementById('sb-diagnostic-content').innerHTML = `
           <div style="background: var(--danger-soft); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--danger-border); margin-bottom: 12px;">
-            <div style="font-weight: 700; color: var(--danger); margin-bottom: 4px;">🚨 Mixed Regression Injected (Exit ${data.exit_code})</div>
-            <div><b>Culprit Commit:</b> <code>${data.candidate_commit}</code> &mdash; ${data.commit_message}</div>
-            <div style="margin-top: 4px;"><b>Unrelated Feature Added:</b> ${data.unrelated_feature}</div>
-            <div style="margin-top: 4px;"><b>Error:</b> <code>${data.error_type}: ${data.error_message}</code></div>
+            <div style="font-weight: 600; color: var(--danger); margin-bottom: 4px;">Mixed regression injected (exit ${data.exit_code})</div>
+            <div>Culprit commit: <code>${data.candidate_commit}</code> &mdash; ${data.commit_message}</div>
+            <div style="margin-top: 4px;">Unrelated feature added: ${data.unrelated_feature}</div>
+            <div style="margin-top: 4px;">Error: <code>${data.error_type}: ${data.error_message}</code></div>
           </div>
           <div style="font-size: 12px; color: var(--text-muted);">
-            <b>Key Decision:</b> A whole-commit <code>git revert</code> would discard the audit logger feature. Click "Propose Targeted Patch" to see GraphOps generate a minimal fix preserving it.
+            A whole-commit <code>git revert</code> would discard the audit logger feature. Click "Propose targeted patch" to isolate only the faulty expression.
           </div>
         `;
         checkSandboxStatus();
@@ -1900,8 +1967,8 @@
 
     async function proposeSandboxTargetedFix(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-mixed-2');
-      setButtonLoading(btn, true, '🎯 Analyzing...');
-      showToast('Analyzing Git diffs & generating minimal targeted patch...');
+      setButtonLoading(btn, true, 'Analyzing...');
+      showToast('Analyzing Git diffs and generating minimal targeted patch...');
       try {
         const res = await fetch('/api/sandbox/targeted-propose', { method: 'POST' });
         const data = await res.json();
@@ -1910,15 +1977,15 @@
           return;
         }
         const patch = data.patch_data || {};
-        document.getElementById('sb-mixed-badge').innerText = 'Targeted Patch Ready';
+        document.getElementById('sb-mixed-badge').innerText = 'Patch ready';
         document.getElementById('sb-mixed-badge').className = 'badge badge-warning';
         document.getElementById('sb-diagnostic-content').innerHTML = `
           <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-bottom: 12px;">
-            <div style="font-weight: 700; color: var(--accent); margin-bottom: 4px;">🎯 Targeted Recovery Proposal</div>
-            <div><b>Summary:</b> ${patch.patch_summary}</div>
-            <div style="margin-top: 4px; color: var(--success); font-weight: 600;">✓ ${data.unrelated_features_preserved?.join('; ') || 'Preserved audit logging'}</div>
+            <div style="font-weight: 600; color: var(--accent); margin-bottom: 4px;">Targeted recovery proposal</div>
+            <div>Summary: ${patch.patch_summary}</div>
+            <div style="margin-top: 4px; color: var(--success); font-weight: 500;">Preserved: ${data.unrelated_features_preserved?.join('; ') || 'audit logging'}</div>
             <div style="margin-top: 6px; font-size: 11px; color: var(--text-muted);">${data.comparison_with_git_revert}</div>
-            <pre style="background: #0f172a; color: #38bdf8; padding: 10px; border-radius: 4px; font-family: monospace; font-size: 11px; margin-top: 8px; white-space: pre-wrap;">${patch.unified_diff}</pre>
+            <pre class="code-block" style="margin-top: 8px; font-size: 11px;">${patch.unified_diff}</pre>
           </div>
         `;
       } catch (err) {
@@ -1930,8 +1997,8 @@
 
     async function applyAndVerifySandboxTargetedFix(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-mixed-3');
-      setButtonLoading(btn, true, '⚡ Verifying...');
-      showToast('Applying approved targeted patch & verifying tests in sandbox...');
+      setButtonLoading(btn, true, 'Verifying...');
+      showToast('Applying targeted patch and verifying tests in sandbox...');
       try {
         const res = await fetch('/api/sandbox/targeted-verify', { method: 'POST' });
         const data = await res.json();
@@ -1939,14 +2006,14 @@
           showToast('Verification error: ' + (data.error || 'Server error'), true);
           return;
         }
-        document.getElementById('sb-mixed-badge').innerText = '100% Pass (Audit Preserved)';
+        document.getElementById('sb-mixed-badge').innerText = 'Exit 0 (audit preserved)';
         document.getElementById('sb-mixed-badge').className = 'badge badge-success';
         document.getElementById('sb-diagnostic-content').innerHTML = `
           <div style="background: var(--success-soft); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--success-border); margin-bottom: 12px;">
-            <div style="font-weight: 700; color: var(--success); margin-bottom: 4px;">✓ Targeted Fix Verified (Exit ${data.exit_code})</div>
+            <div style="font-weight: 600; color: var(--success); margin-bottom: 4px;">Targeted fix verified (exit ${data.exit_code})</div>
             <div>${data.summary}</div>
-            <div style="margin-top: 6px; font-size: 12px;"><b>Audit Logging Feature Preserved in Disk File:</b> <span class="badge badge-success">TRUE</span></div>
-            <div style="margin-top: 4px; font-size: 11px; color: var(--text-muted);">Action ID: <code>${data.action_id}</code> &bull; Approved by: <code>${data.approver}</code></div>
+            <div style="margin-top: 6px; font-size: 12px;">Audit logging preserved on disk: <span class="badge badge-success">TRUE</span></div>
+            <div style="margin-top: 4px; font-size: 11px; color: var(--text-muted);">Action: <code>${data.action_id}</code> &middot; Approver: <code>${data.approver}</code></div>
           </div>
         `;
         checkSandboxStatus();
@@ -1965,24 +2032,19 @@
         const actions = data.recovery_actions || [];
 
         if (actions.length === 0) {
-          container.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted);">No recovery actions executed yet.</div>`;
+          container.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted);">No recovery actions executed yet.</div>`;
           return;
         }
 
         container.innerHTML = actions.map(a => `
-          <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px;">
+          <div class="ledger-row" style="border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px;">
             <div>
-              <div style="font-weight: 600; font-size: 13px; color: var(--text);">
-                Action: <span style="font-family: var(--font-mono);">${a.action_id}</span>
-              </div>
+              <div style="font-weight: 600; font-size: 12px; color: var(--text); font-family: var(--font-mono);">${a.action_id}</div>
               <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
-                Target Commit: <code>${(a.target_commit || '').substring(0, 8)}</code> &bull; Function: <code>${a.target_function}</code>
+                Commit <code>${(a.target_commit || '').substring(0, 8)}</code> &middot; Function <code>${a.target_function}</code>
               </div>
             </div>
-            <div style="text-align: right;">
-              <span class="badge badge-success">EXIT ${a.verified_exit_code} &bull; ${a.status}</span>
-              <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Verified in FalkorDB</div>
-            </div>
+            <span class="badge badge-success">exit ${a.verified_exit_code} &middot; ${a.status}</span>
           </div>
         `).join('');
       } catch (e) {
@@ -2002,20 +2064,22 @@
         const shaEl = document.getElementById('sb-baseline-sha');
 
         if (data.status === 'READY' || data.status === 'VERIFIED_PASSING' || data.status === 'INITIALIZED_CLEAN') {
-          const sha = data.baseline_sha || (data.latest_commit ? data.latest_commit.sha : '9b204f0');
-          shaEl.innerText = `git ${sha.substring(0, 8)}`;
+          const sha = data.baseline_sha || (data.latest_commit ? data.latest_commit.sha : '—');
+          shaEl.innerText = sha === '—' ? '—' : `git ${sha.substring(0, 8)}`;
           stateBadge.innerText = data.status;
           stateBadge.style.color = 'var(--success)';
-          testStatus.innerText = 'Exit 0 • 100% Passing';
+          testStatus.innerText = 'Exit 0 (passing)';
           testStatus.style.color = 'var(--success)';
           updateStepper(1);
         } else if (data.status === 'REGRESSION_ACTIVE') {
           shaEl.innerText = `git ${(data.current_sha || '').substring(0, 8)}`;
-          stateBadge.innerText = 'REGRESSION ACTIVE';
+          stateBadge.innerText = 'REGRESSION_ACTIVE';
           stateBadge.style.color = 'var(--danger)';
-          testStatus.innerText = `Exit ${data.exit_code} • FAILED`;
+          testStatus.innerText = `Exit ${data.exit_code} (failed)`;
           testStatus.style.color = 'var(--danger)';
           updateStepper(2);
+        } else {
+          stateBadge.innerText = data.status || 'UNINITIALIZED';
         }
       } catch (e) {
         console.error('Sandbox status check error:', e);
@@ -2027,29 +2091,26 @@
         const el = document.getElementById(`step-badge-${s}`);
         if (!el) continue;
         el.classList.remove('active', 'completed');
-        if (s < stepNumber) {
-          el.classList.add('completed');
-        } else if (s === stepNumber) {
-          el.classList.add('active');
-        }
+        if (s < stepNumber) el.classList.add('completed');
+        else if (s === stepNumber) el.classList.add('active');
       }
     }
 
     async function initSandboxBaseline(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-reset');
-      setButtonLoading(btn, true, '↻ Resetting Baseline...');
+      setButtonLoading(btn, true, 'Resetting...');
       showToast('Initializing clean sandbox baseline...');
       try {
         const res = await fetch('/api/sandbox/init', { method: 'POST' });
         const data = await res.json();
         if (data.status === 'INITIALIZED_CLEAN' || data.status === 'INITIALIZED') {
-          showToast('✓ Clean sandbox baseline established with 100% passing tests.');
+          showToast('Clean sandbox baseline established (exit 0).');
           appendTerminal(`[Baseline Initialized]\nCommit: ${data.baseline_sha || data.initial_commit_sha}\n${data.test_output}\nResult: PASS (Exit 0)\n`);
           document.getElementById('sb-diagnostic-content').innerHTML = `
-            <div style="background: var(--surface-subtle); padding: 14px; border-radius: var(--radius-sm);">
-              <div style="font-weight: 600; color: var(--success); margin-bottom: 4px;">✓ Known-Good Clean Baseline Established</div>
+            <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm);">
+              <div style="font-weight: 600; color: var(--success); margin-bottom: 4px;">Clean baseline established</div>
               <div>Functions: <code>charge_card()</code>, <code>process_payment()</code>, <code>checkout_cart()</code></div>
-              <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Baseline test suite: 3 passed in 0.000s (Exit Code 0).</div>
+              <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Baseline test suite: exit code 0.</div>
             </div>
           `;
           checkSandboxStatus();
@@ -2065,7 +2126,7 @@
 
     async function injectSandboxBug(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-inject');
-      setButtonLoading(btn, true, '🚨 Injecting & Running Tests...');
+      setButtonLoading(btn, true, 'Injecting...');
       showToast('Injecting controlled regression into charge_card()...');
       updateStepper(2);
       try {
@@ -2073,22 +2134,22 @@
         const data = await res.json();
         if (data.status === 'REGRESSION_ACTIVE' || data.status === 'REGRESSION_INJECTED') {
           const sha = data.candidate_commit || (data.culprit_commit ? data.culprit_commit.sha : 'HEAD');
-          showToast('🚨 Regression committed! Live unittest suite failed with Exit 1.', true);
-          appendTerminal(`[Controlled Regression Committed]\nSHA: ${sha}\nAuthor: ${data.author || 'Soyam'}\nMessage: ${data.commit_message || 'fee multiplier is None'}\n\n[Live Test Failure Output]\n${data.test_output || 'TypeError: unsupported operand type(s)'}\nResult: FAILED (Exit Code ${data.exit_code || 1})\n`);
+          showToast('Regression committed. Unittest suite failed with exit 1.', true);
+          appendTerminal(`[Controlled Regression Committed]\nSHA: ${sha}\nAuthor: ${data.author || 'Soyam'}\nMessage: ${data.commit_message || 'fee multiplier is None'}\n\n[Live Test Failure Output]\n${data.test_output || 'TypeError'}\nResult: FAILED (Exit Code ${data.exit_code || 1})\n`);
 
-          document.getElementById('sb-evidence-badge').innerText = 'FAILURE ACTIVE';
+          document.getElementById('sb-evidence-badge').innerText = 'Failure active';
           document.getElementById('sb-evidence-badge').className = 'badge badge-danger';
           document.getElementById('sb-diagnostic-content').innerHTML = `
-            <div style="background: var(--danger-soft); border: 1px solid var(--danger-border); padding: 14px; border-radius: var(--radius-sm); margin-bottom: 12px;">
+            <div style="background: var(--danger-soft); border: 1px solid var(--danger-border); padding: 12px; border-radius: var(--radius-sm); margin-bottom: 10px;">
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                <span class="badge badge-danger">TEST FAILURE (EXIT ${data.exit_code || 1})</span>
+                <span class="badge badge-danger">Test failure (exit ${data.exit_code || 1})</span>
                 <span style="font-family: var(--font-mono); font-size: 11px;">${sha.substring(0, 8)}</span>
               </div>
-              <div style="font-size: 13px; font-weight: 600;">TypeError: unsupported operand type(s) for *: 'float' and 'NoneType'</div>
-              <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Target function: <code>charge_card()</code> in <code>src/payment_gateway.py</code></div>
+              <div style="font-size: 12px; font-weight: 600;">TypeError: unsupported operand type(s) for *: 'float' and 'NoneType'</div>
+              <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Target: <code>charge_card()</code> in <code>src/payment_gateway.py</code></div>
             </div>
             <div style="font-size: 12px; color: var(--text-muted);">
-              Proceed to Step 3 to traverse FalkorDB GraphBLAS matrices and identify upstream impacted callers.
+              Run Step 3 to traverse FalkorDB GraphBLAS matrices and identify upstream callers.
             </div>
           `;
           checkSandboxStatus();
@@ -2104,38 +2165,38 @@
 
     async function diagnoseSandboxFault(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-diagnose');
-      setButtonLoading(btn, true, '🔍 Diagnosing Blast Radius...');
+      setButtonLoading(btn, true, 'Diagnosing...');
       showToast('Traversing FalkorDB GraphBLAS blast radius...');
       updateStepper(3);
       try {
         const res = await fetch('/api/sandbox/diagnose', { method: 'POST' });
         const data = await res.json();
         if (data.status === 'DIAGNOSED') {
-          const count = data.blast_radius ? (data.blast_radius.impacted_count || data.blast_radius.total_impacted_functions) : 4;
+          const count = data.blast_radius ? (data.blast_radius.impacted_count || data.blast_radius.total_impacted_functions) : 0;
           const latency = data.falkordb_traversal_latency_ms || 2.8;
           const culprit = data.culprit_commit ? data.culprit_commit.sha : 'HEAD';
-          showToast(`FalkorDB identified ${count} upstream callers in ${latency}ms!`);
+          showToast(`Identified ${count} upstream callers in ${latency}ms.`);
 
-          document.getElementById('sb-evidence-badge').innerText = `DIAGNOSED • ${latency}ms`;
+          document.getElementById('sb-evidence-badge').innerText = `Diagnosed (${latency}ms)`;
           document.getElementById('sb-evidence-badge').className = 'badge badge-accent';
 
           const callers = (data.blast_radius && data.blast_radius.impacted_functions) ? data.blast_radius.impacted_functions : [];
           const callersList = callers.map(c => `
-            <li style="margin-bottom: 4px;"><code>${c.name || c.function_name || c}</code> (${c.file || 'src'}) &mdash; <span style="color: var(--text-muted); font-size: 11px;">distance: ${c.hops_distance || c.hops || 1} hop(s)</span></li>
+            <li style="margin-bottom: 4px;"><code>${c.name || c.function_name || c}</code> (${c.file || 'src'}) &mdash; <span style="color: var(--text-muted); font-size: 11px;">+${c.hops_distance || c.hops || 1} hop(s)</span></li>
           `).join('');
 
           document.getElementById('sb-diagnostic-content').innerHTML = `
-            <div style="background: var(--surface-subtle); padding: 14px; border-radius: var(--radius-sm); margin-bottom: 12px;">
+            <div style="background: var(--surface-subtle); padding: 12px; border-radius: var(--radius-sm);">
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                <span class="badge badge-accent">FALKORDB GRAPHBLAS TRACE</span>
-                <span style="font-size: 11px; font-weight: 700; color: var(--success);">⚡ ${latency} ms</span>
+                <span class="badge badge-accent">GraphBLAS trace</span>
+                <span style="font-size: 11px; font-weight: 600; color: var(--success); font-family: var(--font-mono);">${latency} ms</span>
               </div>
-              <div><b>Target Function:</b> <code>charge_card</code></div>
-              <div><b>Candidate Culprit Commit:</b> <code style="color: var(--danger);">${culprit.substring(0, 8)}</code> by <b>Soyam</b></div>
-              <div style="margin-top: 8px; font-weight: 600;">Impacted Callers (${count}):</div>
+              <div>Target function: <code>charge_card</code></div>
+              <div>Candidate commit: <code style="color: var(--danger);">${culprit.substring(0, 8)}</code></div>
+              <div style="margin-top: 8px; font-weight: 600;">Impacted callers (${count}):</div>
               <ul style="margin: 4px 0 10px 18px; font-size: 12px;">${callersList}</ul>
-              <div style="background: var(--surface); border: 1px solid var(--border); padding: 8px 10px; border-radius: 4px; font-size: 11px; font-family: var(--font-mono);">
-                <b>Safe Remediation:</b> git revert --no-edit ${culprit.substring(0, 7)}
+              <div style="background: var(--surface); border: 1px solid var(--border); padding: 8px 10px; border-radius: var(--radius-sm); font-size: 11px; font-family: var(--font-mono);">
+                Remediation: git revert --no-edit ${culprit.substring(0, 7)}
               </div>
             </div>
           `;
@@ -2152,37 +2213,34 @@
 
     async function revertAndVerifySandbox(evt) {
       const btn = evt ? evt.currentTarget : document.getElementById('btn-sb-revert');
-      setButtonLoading(btn, true, '⚡ Reverting & Testing...');
-      showToast('Executing genuine Git revert and re-running live tests in sandbox...');
+      setButtonLoading(btn, true, 'Reverting...');
+      showToast('Executing Git revert and re-running tests in sandbox...');
       updateStepper(5);
       try {
         const res = await fetch('/api/sandbox/revert-and-verify', { method: 'POST' });
         const data = await res.json();
         if (data.status === 'VERIFIED_PASSING' || data.status === 'RECOVERED_AND_VERIFIED') {
           const exitCode = data.exit_code !== undefined ? data.exit_code : 0;
-          showToast('🎉 Git revert executed & test suite verified 100% GREEN (Exit 0)!');
+          showToast('Git revert executed and test suite passed (exit 0).');
 
-          appendTerminal(`\n============================================================\n[GENUINE GIT REVERT EXECUTED IN SANDBOX]\nRevert Target: ${data.commit_reverted || 'HEAD'}\n\n[LIVE TEST VERIFICATION RESULT]\n${data.test_output}\nExit Code: ${exitCode} (100% PASSING)\nAUDIT RECEIPT: ${data.action_id || 'REV-SANDBOX'}\n============================================================\n`);
+          appendTerminal(`\n============================================================\n[GENUINE GIT REVERT EXECUTED IN SANDBOX]\nRevert Target: ${data.commit_reverted || 'HEAD'}\n\n[LIVE TEST VERIFICATION RESULT]\n${data.test_output}\nExit Code: ${exitCode} (PASS)\nAUDIT RECEIPT: ${data.action_id || 'REV-SANDBOX'}\n============================================================\n`);
 
-          document.getElementById('sb-evidence-badge').innerText = 'VERIFIED 100% PASS';
+          document.getElementById('sb-evidence-badge').innerText = 'Verified (exit 0)';
           document.getElementById('sb-evidence-badge').className = 'badge badge-success';
-          document.getElementById('sb-audit-status-badge').innerText = 'VERIFIED';
+          document.getElementById('sb-audit-status-badge').innerText = 'Verified';
           document.getElementById('sb-audit-status-badge').className = 'badge badge-success';
 
           document.getElementById('sb-audit-proof-box').innerHTML = `
-            <div style="background: var(--success-soft); border: 1px solid var(--success-border); padding: 14px; border-radius: var(--radius-sm);">
+            <div style="background: var(--success-soft); border: 1px solid var(--success-border); padding: 12px; border-radius: var(--radius-sm);">
               <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                <span class="badge badge-success">CLOSED-LOOP VERIFIED</span>
-                <span style="font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--success);">${data.action_id || 'REV-SANDBOX-SUCCESS'}</span>
+                <span class="badge badge-success">Closed-loop verified</span>
+                <span style="font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--success);">${data.action_id || 'REV-SANDBOX-SUCCESS'}</span>
               </div>
               <div style="font-size: 12px; line-height: 1.5;">
-                <div><b>Pre-Revert Test Exit:</b> <span style="color: var(--danger); font-weight: 700;">1 (FAIL)</span> &rarr; <b>Post-Revert Test Exit:</b> <span style="color: var(--success); font-weight: 700;">0 (PASS)</span></div>
-                <div><b>Reverted Commit:</b> <code>${(data.commit_reverted || 'HEAD').substring(0, 8)}</code></div>
-                <div><b>Audit Proof Node:</b> <code>:RecoveryAction(status='VERIFIED_PASSING')</code> persisted in <code>codebase_graph</code></div>
-                <div><b>Episodic Memory Node:</b> Persisted in <code>agent_memory_swarm</code></div>
-                <div style="margin-top: 8px; font-size: 11px; color: var(--success); font-weight: 600;">
-                  ✓ Verified: Controlled failure to autonomous recovery with zero human intervention.
-                </div>
+                <div>Pre-revert exit: <span style="color: var(--danger); font-weight: 600;">1</span> &rarr; Post-revert exit: <span style="color: var(--success); font-weight: 600;">0</span></div>
+                <div>Reverted commit: <code>${(data.commit_reverted || 'HEAD').substring(0, 8)}</code></div>
+                <div>Audit node: <code>:RecoveryAction(status='VERIFIED_PASSING')</code> in <code>codebase_graph</code></div>
+                <div>Episode node: persisted in <code>agent_memory_swarm</code></div>
               </div>
             </div>
           `;
