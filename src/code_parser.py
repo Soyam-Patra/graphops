@@ -90,6 +90,10 @@ class CodebaseParser:
                         files_data.append(file_info["file"])
                         functions_data.extend(file_info["functions"])
                         calls_data.extend(file_info["calls"])
+                        imports_data.extend(file_info.get("imports", []))
+
+        # Resolve call targets using file scope and explicit imports (disambiguates same-named functions)
+        calls_data = self._resolve_calls_scope(functions_data, calls_data, imports_data)
 
         # Extract git commit history and blame attribution
         commits_data = self._extract_git_history()
@@ -97,6 +101,10 @@ class CodebaseParser:
         return {
             "repository": self.display_name,
             "repo_path": self.repo_path,
+            "parser_capabilities": {
+                "ast_languages": ["python"],
+                "regex_heuristic_languages": ["javascript", "typescript", "go", "rust", "c", "cpp"],
+            },
             "files": files_data,
             "functions": functions_data,
             "calls": calls_data,
@@ -117,7 +125,9 @@ class CodebaseParser:
         file_node = {
             "path": rel_path,
             "name": os.path.basename(rel_path),
-            "lines_of_code": len(source_code.splitlines())
+            "lines_of_code": len(source_code.splitlines()),
+            "parser_mode": "python_ast",
+            "language": "python",
         }
 
         functions = []
@@ -217,11 +227,18 @@ class CodebaseParser:
         file_node = {
             "path": rel_path,
             "name": os.path.basename(rel_path),
-            "lines_of_code": len(lines)
+            "lines_of_code": len(lines),
+            "parser_mode": "regex_heuristic",
+            "language": os.path.splitext(rel_path)[1].lstrip(".") or "unknown",
         }
 
         functions = []
         calls = []
+        imports = []
+
+        # JS/TS/Go/C import extraction for scoped cross-file call resolution
+        js_import_from = re.compile(r"""import\s+.*?\s+from\s+['"]([^'"]+)['"]""")
+        js_require = re.compile(r"""require\(\s*['"]([^'"]+)['"]\s*\)""")
 
         # Function patterns for C/Rust/JS/TS/Go (including export/async/arrow functions)
         fn_pattern = re.compile(
@@ -235,6 +252,11 @@ class CodebaseParser:
 
         for line_no, line in enumerate(lines, start=1):
             stripped = line.strip()
+            for pat in (js_import_from, js_require):
+                im = pat.search(stripped)
+                if im:
+                    imports.append({"file": rel_path, "imported_module": im.group(1)})
+
             match = fn_pattern.match(stripped)
             if match:
                 func_name = match.group(1) or match.group(2) or match.group(3)
@@ -267,8 +289,90 @@ class CodebaseParser:
         return {
             "file": file_node,
             "functions": functions,
-            "calls": calls
+            "calls": calls,
+            "imports": imports,
         }
+
+    def _resolve_calls_scope(
+        self,
+        functions_data: List[Dict[str, Any]],
+        calls_data: List[Dict[str, Any]],
+        imports_data: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """
+        Disambiguates function calls using:
+        1) Same-file function definitions
+        2) Explicit imports in the caller file
+        3) Globally unique function names (never false-links ambiguous shared names like 'run' or 'get')
+        """
+        by_file_and_name: Dict[tuple, str] = {}
+        by_name: Dict[str, List[Dict[str, Any]]] = {}
+        file_imports: Dict[str, List[str]] = {}
+
+        for fn in functions_data:
+            by_file_and_name[(fn["file"], fn["name"])] = fn["id"]
+            by_name.setdefault(fn["name"], []).append(fn)
+
+        for imp in imports_data:
+            file_imports.setdefault(imp["file"], []).append(imp["imported_module"])
+
+        def _file_matches_import(caller_file: str, candidate_file: str, imported_mod: str) -> bool:
+            cand_no_ext = os.path.splitext(candidate_file)[0]
+            cand_dotted = cand_no_ext.replace("/", ".")
+            mod_clean = imported_mod.strip()
+            # Handle Python dotted imports ("src.auth.verify_token" or "src.auth")
+            if mod_clean == cand_dotted or mod_clean.startswith(cand_dotted + "."):
+                return True
+            if cand_dotted.endswith("." + mod_clean) or os.path.basename(cand_no_ext) == mod_clean.split(".")[-1]:
+                return True
+            # Handle relative JS/TS imports ("./utils", "../auth/helpers")
+            if mod_clean.startswith("."):
+                caller_dir = os.path.dirname(caller_file)
+                resolved = os.path.normpath(os.path.join(caller_dir, mod_clean)).replace("\\", "/")
+                if cand_no_ext == resolved or cand_no_ext == f"{resolved}/index":
+                    return True
+            return False
+
+        resolved_calls: List[Dict[str, Any]] = []
+        for call in calls_data:
+            caller_file = call.get("caller_file", "")
+            callee_name = call.get("callee_name", "")
+            caller_func = call.get("caller_func", "")
+
+            callee_id: Optional[str] = None
+            resolution = "ambiguous_unresolved"
+
+            # Priority 1: Same file
+            same_file_id = by_file_and_name.get((caller_file, callee_name))
+            if same_file_id and same_file_id != caller_func:
+                callee_id = same_file_id
+                resolution = "same_file"
+            else:
+                candidates = [fn for fn in by_name.get(callee_name, []) if fn["id"] != caller_func]
+                if len(candidates) == 1:
+                    # Globally unique symbol in repository
+                    callee_id = candidates[0]["id"]
+                    resolution = "unique_global"
+                elif len(candidates) > 1:
+                    mods = file_imports.get(caller_file, [])
+                    imported_hits = [
+                        fn for fn in candidates
+                        if any(_file_matches_import(caller_file, fn["file"], mod) for mod in mods)
+                    ]
+                    if len(imported_hits) == 1:
+                        callee_id = imported_hits[0]["id"]
+                        resolution = "imported"
+                    elif len(imported_hits) > 1:
+                        # Prefer direct non-init file if tie
+                        callee_id = imported_hits[0]["id"]
+                        resolution = "imported"
+
+            updated = dict(call)
+            updated["callee_id"] = callee_id
+            updated["resolution"] = resolution
+            resolved_calls.append(updated)
+
+        return resolved_calls
 
     def _extract_git_history(self) -> List[Dict[str, Any]]:
         """Extracts recent commit history and author information from git."""

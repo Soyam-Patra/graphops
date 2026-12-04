@@ -1386,7 +1386,23 @@ async def receive_github_webhook(request: Request):
         watcher = _make_github_watcher(repo_full)
 
         if event == "push":
-            res = await asyncio.to_thread(watcher.handle_push_event, payload)
+            repo_meta = REPO_REGISTRY.get_repo(repo_full) if repo_full else None
+            local_repo_path = (repo_meta or {}).get("local_path")
+            res = await asyncio.to_thread(watcher.handle_push_event, payload, local_repo_path)
+            after_sha = str(payload.get("after") or "")[:8]
+            if after_sha and repo_full and repo_meta:
+                REPO_REGISTRY.upsert_repo(
+                    repo_id=repo_full,
+                    name=repo_meta.get("name", repo_full),
+                    url=repo_meta.get("url"),
+                    local_path=local_repo_path,
+                    last_sha=after_sha,
+                    files_count=repo_meta.get("files_count", 0),
+                    functions_count=repo_meta.get("functions_count", 0),
+                    calls_count=repo_meta.get("calls_count", 0),
+                    commits_count=repo_meta.get("commits_count", 0) + res.get("commits_ingested", 0),
+                    falkordb_online=True,
+                )
         elif event in ["workflow_run", "check_run", "ci_failure"]:
             res = await asyncio.to_thread(watcher.handle_ci_failure_event, payload)
         else:
@@ -1443,6 +1459,8 @@ class GitHubMonitorRepoRequest(BaseModel):
     repo_url: str
     repo_name: Optional[str] = None
     async_mode: bool = False
+    register_webhook: bool = False
+    webhook_url: Optional[str] = None
 
 ACTIVE_GITHUB_SESSION: Dict[str, Any] = {
     "authenticated": False,
@@ -1546,11 +1564,47 @@ async def disconnect_github_account() -> Dict[str, Any]:
     await asyncio.to_thread(REPO_REGISTRY.save_session, False, None, [])
     return {"status": "DISCONNECTED", "authenticated": False}
 
+def _register_github_webhook_sync(repo_name: str, webhook_url: str) -> Dict[str, Any]:
+    """Optionally registers a push/workflow_run webhook on GitHub when PAT & webhook_url are supplied."""
+    token = ACTIVE_GITHUB_SESSION.get("token") or os.getenv("GITHUB_TOKEN") or None
+    if not token:
+        return {"registered": False, "reason": "No GitHub PAT configured in session or GITHUB_TOKEN env."}
+    if "/" not in repo_name:
+        return {"registered": False, "reason": "Repository name must be owner/repo to register a GitHub webhook."}
+    hook_payload: Dict[str, Any] = {
+        "name": "web",
+        "active": True,
+        "events": ["push", "workflow_run", "check_run"],
+        "config": {
+            "url": webhook_url,
+            "content_type": "json",
+            "insecure_ssl": "0",
+        },
+    }
+    secret = os.getenv("GITHUB_WEBHOOK_SECRET", "").strip()
+    if secret:
+        hook_payload["config"]["secret"] = secret
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json",
+    }
+    resp = requests.post(
+        f"https://api.github.com/repos/{repo_name}/hooks",
+        json=hook_payload,
+        headers=headers,
+        timeout=8,
+    )
+    if resp.status_code in {200, 201}:
+        return {"registered": True, "hook_id": resp.json().get("id"), "webhook_url": webhook_url}
+    return {"registered": False, "status_code": resp.status_code, "reason": resp.text[:200]}
+
+
 @app.post("/api/github/monitor-repo")
 async def monitor_selected_repo(req: GitHubMonitorRepoRequest) -> Dict[str, Any]:
     """
     Ingests and monitors a GitHub repository in its own isolated FalkorDB graph namespace.
-    Supports non-blocking async_mode=True (returns job_id for polling /api/jobs/{job_id}).
+    Supports non-blocking async_mode=True (returns job_id for polling /api/jobs/{job_id}),
+    and optional GitHub webhook registration when register_webhook=True + webhook_url is given.
     """
     try:
         if req.async_mode:
@@ -1566,11 +1620,17 @@ async def monitor_selected_repo(req: GitHubMonitorRepoRequest) -> Dict[str, Any]
 
         res = await asyncio.to_thread(_ingest_repository_sync, req.repo_url, req.repo_name, req.repo_url)
         snapshot = res["snapshot"]
+        webhook_status: Optional[Dict[str, Any]] = None
+        if req.register_webhook and req.webhook_url:
+            repo_full = req.repo_name or snapshot["name"]
+            webhook_status = await asyncio.to_thread(_register_github_webhook_sync, repo_full, req.webhook_url)
+
         return {
             "status": "SUCCESS",
             "graph_name": repo_to_graph_name(req.repo_name or snapshot["name"]),
             "falkordb_online": res["falkordb_online"],
             "falkordb_error": res["falkordb_error"],
+            "webhook_registration": webhook_status,
             "overview": snapshot["overview"],
             "monitored_repo": {
                 "name": snapshot["name"],
@@ -1585,6 +1645,64 @@ async def monitor_selected_repo(req: GitHubMonitorRepoRequest) -> Dict[str, Any]
         }
     except Exception as e:
         return {"status": "ERROR", "message": str(e)}
+
+
+class CodebaseSyncRequest(BaseModel):
+    repo: Optional[str] = None
+    pull: bool = True
+
+
+@app.post("/api/codebase/sync")
+async def sync_monitored_codebase(req: CodebaseSyncRequest) -> Dict[str, Any]:
+    """
+    Performs an incremental git diff sync (since last_sha) for a monitored repository
+    and updates only changed/removed files in its FalkorDB AST graph.
+    """
+    try:
+        target_repo = _resolve_repo_id(req.repo)
+        repo_meta = REPO_REGISTRY.get_repo(target_repo)
+        local_path = (repo_meta or {}).get("local_path") or "."
+        since_sha = (repo_meta or {}).get("last_sha")
+        watcher = _make_github_watcher(target_repo)
+        sync_res = await asyncio.to_thread(
+            watcher.sync_repository_from_git,
+            local_path,
+            since_sha,
+            req.pull,
+            target_repo,
+        )
+        if repo_meta and sync_res.get("current_sha"):
+            REPO_REGISTRY.upsert_repo(
+                repo_id=target_repo,
+                name=repo_meta.get("name", target_repo),
+                url=repo_meta.get("url"),
+                local_path=local_path,
+                last_sha=sync_res["current_sha"],
+                files_count=repo_meta.get("files_count", 0),
+                functions_count=repo_meta.get("functions_count", 0),
+                calls_count=repo_meta.get("calls_count", 0),
+                commits_count=repo_meta.get("commits_count", 0),
+                falkordb_online=True,
+            )
+        return sync_res
+    except Exception as e:
+        return {"status": "ERROR", "error": str(e)}
+
+
+@app.post("/api/alerts")
+async def ingest_telemetry_alerts(request: Request, repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+    """
+    Receives real observability alerts (Prometheus Alertmanager, Sentry, or generic JSON),
+    maps them into persistent :Incident nodes in FalkorDB, and computes AST blast radius.
+    """
+    try:
+        raw_body = await request.body()
+        payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+        target_repo = _resolve_repo_id(repo or payload.get("repo"))
+        watcher = _make_github_watcher(target_repo)
+        return await asyncio.to_thread(watcher.handle_alert_event, payload)
+    except Exception as e:
+        return {"status": "ERROR", "error": str(e)}
 
 # =========================================================================
 # Evidence-Based Diagnosis and Human-Approved Targeted Recovery Endpoints

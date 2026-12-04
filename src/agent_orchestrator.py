@@ -17,6 +17,8 @@ from src.graph_tools import GraphTools
 from src.code_tools import CodebaseTools
 from src.agent_memory import AgentMemoryEngine
 from src.llm_engine import is_llm_available, run_tool_calling_agent
+from src.failure_analyzer import FailureAnalyzer
+from src.recovery_engine import TargetedRecoveryEngine
 
 
 class IncidentSwarmOrchestrator:
@@ -274,7 +276,55 @@ class IncidentSwarmOrchestrator:
             state["episode_id"] = ep_id
             return {"ticket_id": ticket_id, "episode_id": ep_id, "incident_status": "RESOLVED"}
 
+        def tool_propose_targeted_code_fix(function_name: str, file_path: str, error_message: str) -> Dict[str, Any]:
+            """Builds an evidence-based diff proposal via TargetedRecoveryEngine without mutating git (ADR-009)."""
+            engine = TargetedRecoveryEngine()
+            repo_dir = os.path.abspath(".")
+            evidence = FailureAnalyzer.parse_traceback(
+                traceback_text=f"{error_message}\n  File '{file_path}', in {function_name}",
+                repository_id=os.path.basename(repo_dir),
+                test_command="python -m unittest discover tests/",
+            )
+            candidates = engine.identify_candidate_commits(
+                repo_path=repo_dir,
+                suspected_file=file_path,
+                suspected_function=function_name,
+                failure_evidence=evidence,
+            )
+            top = candidates[0] if candidates else {
+                "sha": "HEAD", "full_sha": "HEAD", "author": "Developer", "message": "Recent commit",
+                "confidence": "MEDIUM", "relevant_diff_hunk": "", "why_suspected": "Graph call attribution",
+                "reproducibility": "Historical environment cannot be reproduced", "limitations": "Requires human review",
+            }
+            patch = engine.generate_targeted_patch(
+                repo_path=repo_dir,
+                suspected_file=file_path,
+                suspected_function=function_name,
+                candidate_commit=top,
+                failure_evidence=evidence,
+            )
+            return {
+                "approval_required": True,
+                "candidate_commit": top.get("sha"),
+                "patch_summary": patch.get("patch_summary"),
+                "safe_to_apply": patch.get("safe_to_apply"),
+                "unified_diff": patch.get("unified_diff", "")[:1200],
+            }
+
         rem_decls = [
+            {
+                "name": "propose_targeted_code_fix",
+                "description": "Generates a read-only minimal targeted patch proposal via TargetedRecoveryEngine (requires human approval before applying per ADR-009).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "function_name": {"type": "string"},
+                        "file_path": {"type": "string"},
+                        "error_message": {"type": "string"},
+                    },
+                    "required": ["function_name", "file_path", "error_message"],
+                },
+            },
             {
                 "name": "execute_simulated_runbook",
                 "description": "Executes the simulated company_brain runbook mitigation action (clearly tagged simulated=True).",
@@ -306,6 +356,7 @@ class IncidentSwarmOrchestrator:
             },
         ]
         rem_handlers = {
+            "propose_targeted_code_fix": tool_propose_targeted_code_fix,
             "execute_simulated_runbook": tool_execute_simulated_runbook,
             "complete_and_resolve": tool_complete_and_resolve,
         }

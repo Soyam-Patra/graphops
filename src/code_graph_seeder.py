@@ -71,13 +71,14 @@ class CodebaseGraphSeeder:
         for f in files_to_ingest:
             self.graph.query("""
             MATCH (r:Repository {name: $repo_name})
-            CREATE (file:File {path: $path, name: $name, loc: $loc})
+            CREATE (file:File {path: $path, name: $name, loc: $loc, parser_mode: $parser_mode})
             CREATE (r)-[:CONTAINS]->(file)
             """, {
                 "repo_name": repo_name,
                 "path": f["path"],
                 "name": f["name"],
-                "loc": f["lines_of_code"]
+                "loc": f["lines_of_code"],
+                "parser_mode": f.get("parser_mode", "python_ast" if f["path"].endswith(".py") else "regex_heuristic"),
             })
 
         # 4. Create Functions and link to Files
@@ -102,18 +103,35 @@ class CodebaseGraphSeeder:
                 "docstring": fn["docstring"]
             })
 
-        # 5. Connect Function Calls
+        # 5. Connect Function Calls (preferring import/file-scoped callee_id)
         for call in calls_to_ingest:
-            self.graph.query("""
-            MATCH (caller:Function {id: $caller_id})
-            MATCH (callee:Function {name: $callee_name})
-            WHERE caller <> callee
-            MERGE (caller)-[r:CALLS {line: $line}]->(callee)
-            """, {
-                "caller_id": call["caller_func"],
-                "callee_name": call["callee_name"],
-                "line": call["line_number"]
-            })
+            resolution = call.get("resolution")
+            callee_id = call.get("callee_id")
+            if resolution == "ambiguous_unresolved":
+                continue
+            if callee_id:
+                self.graph.query("""
+                MATCH (caller:Function {id: $caller_id})
+                MATCH (callee:Function {id: $callee_id})
+                WHERE caller <> callee
+                MERGE (caller)-[r:CALLS {line: $line, resolution: $resolution}]->(callee)
+                """, {
+                    "caller_id": call["caller_func"],
+                    "callee_id": callee_id,
+                    "line": call["line_number"],
+                    "resolution": resolution or "resolved",
+                })
+            else:
+                self.graph.query("""
+                MATCH (caller:Function {id: $caller_id})
+                MATCH (callee:Function {name: $callee_name})
+                WHERE caller <> callee
+                MERGE (caller)-[r:CALLS {line: $line}]->(callee)
+                """, {
+                    "caller_id": call["caller_func"],
+                    "callee_name": call["callee_name"],
+                    "line": call["line_number"]
+                })
 
         # 6. Ingest Git Commits & Engineers
         for c in commits_to_ingest:
