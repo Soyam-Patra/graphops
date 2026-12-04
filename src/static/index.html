@@ -1974,7 +1974,7 @@
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ question: q })
+          body: JSON.stringify({ question: q, repo: currentMonitoredRepo || null })
         });
         const data = await res.json();
         out.innerText = JSON.stringify(data, null, 2);

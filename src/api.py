@@ -33,6 +33,12 @@ from src.recovery_engine import TargetedRecoveryEngine, RecoverySafetyError, Dir
 from src.db_connection import repo_to_graph_name
 from src.repo_registry import REPO_REGISTRY
 from src.job_manager import JOB_MANAGER
+from src.llm_engine import (
+    is_llm_available,
+    is_readonly_cypher,
+    generate_cypher_from_nl,
+    summarize_cypher_results,
+)
 
 app = FastAPI(title="GraphOps: Autonomous Multi-Agent SRE Swarm", version="1.0.0")
 
@@ -144,15 +150,15 @@ async def get_system_status() -> Dict[str, Any]:
 @app.post("/api/reset")
 async def reset_graph(scenario: str = "bad_deployment"):
     """Resets and re-seeds the company brain with a chosen incident scenario."""
-    seed_company_brain(scenario=scenario)
+    await asyncio.to_thread(seed_company_brain, scenario=scenario)
     return {"status": "RESET_SUCCESS", "scenario": scenario, "message": f"Graph seeded with scenario '{scenario}'"}
 
 @app.post("/api/run-swarm")
-async def trigger_swarm() -> Dict[str, Any]:
+async def trigger_swarm(repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
     """Triggers the autonomous multi-agent triage and remediation swarm."""
-    orchestrator = IncidentSwarmOrchestrator()
-    result = orchestrator.run_investigation_and_mitigation()
-    return result
+    target_repo = _resolve_repo_id(repo)
+    orchestrator = IncidentSwarmOrchestrator(repo=target_repo)
+    return await asyncio.to_thread(orchestrator.run_investigation_and_mitigation)
 
 @app.get("/api/episodes")
 async def get_episodes(service_id: str = "auth-service"):
@@ -263,113 +269,154 @@ async def get_graph_data() -> Dict[str, Any]:
 
 class ChatRequest(BaseModel):
     question: str
+    repo: Optional[str] = None
 
 @app.post("/api/chat")
 async def chat_with_company_brain(req: ChatRequest) -> Dict[str, Any]:
     """
-    Translates Natural Language questions about the company architecture,
-    on-call rosters, bottlenecks, and services into Cypher queries on FalkorDB.
+    Translates Natural Language questions about the architecture or indexed codebase
+    into read-only Cypher via Gemini (with keyword-router fallback), executes against
+    FalkorDB, and summarizes the results.
     """
-    tools = GraphTools()
+    target_repo = _resolve_repo_id(req.repo)
     q = req.question.strip().lower()
 
-    # Raw Cypher execution if query starts with MATCH, RETURN, etc.
+    # 1. Raw Cypher execution (strictly read-only)
     if q.startswith("match") or q.startswith("return"):
+        cypher = req.question.strip()
+        ok, reason = is_readonly_cypher(cypher)
+        if not ok:
+            return {"question": req.question, "cypher": cypher, "error": f"Blocked unsafe Cypher: {reason}"}
         try:
-            cypher = req.question.strip()
-            res = tools.graph.query(cypher)
-            columns = [c for c in res.result_set[0]] if res.result_set else []
+            use_codebase = any(tok in cypher for tok in (":Function", ":File", ":Repository", ":RecoveryAction")) or bool(req.repo)
+            graph_handle = _make_codebase_tools(target_repo) if use_codebase else GraphTools()
+            res = await asyncio.to_thread(graph_handle.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
             return {
                 "question": req.question,
                 "cypher": cypher,
-                "answer": f"Executed custom Cypher query returning {len(res.result_set)} record(s).",
-                "records": [list(r) for r in res.result_set]
+                "target_graph": graph_handle.graph_name,
+                "mode": "raw_cypher",
+                "answer": f"Executed read-only Cypher query returning {len(records)} record(s).",
+                "records": records
             }
         except Exception as e:
-            return {"question": req.question, "error": f"Cypher error: {str(e)}"}
+            return {"question": req.question, "cypher": cypher, "error": f"Cypher error: {str(e)}"}
 
-    # Intent routing for Natural Language questions
-    if any(k in q for k in ["on call", "oncall", "who is on call", "responder"]):
-        cypher = """
-        MATCH (e:Engineer)-[:ON_CALL_FOR]->(t:Team)
-        RETURN e.name AS engineer, e.email AS email, e.role AS role, t.name AS team, t.slack AS slack
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        roster_str = ", ".join([f"**{r[0]}** ({r[2]}) for *{r[3]}* on `{r[4]}`" for r in records])
-        answer = f"Currently active on-call engineers:\n{roster_str}"
+    # 2. Schema-aware Gemini NL -> Cypher
+    if is_llm_available():
+        try:
+            nl_res = await asyncio.to_thread(generate_cypher_from_nl, req.question, target_repo)
+            cypher = nl_res["cypher"]
+            target_graph = nl_res["target_graph"]
+            graph_handle = _make_codebase_tools(target_repo) if target_graph == "codebase_graph" else GraphTools()
+            db_res = await asyncio.to_thread(graph_handle.graph.query, cypher)
+            records = [list(r) for r in db_res.result_set]
+            answer = await asyncio.to_thread(summarize_cypher_results, req.question, cypher, records)
+            return {
+                "question": req.question,
+                "cypher": cypher,
+                "target_graph": graph_handle.graph_name,
+                "mode": "llm_nl_to_cypher",
+                "model": nl_res["model"],
+                "explanation": nl_res.get("explanation", ""),
+                "answer": answer,
+                "records": records,
+            }
+        except Exception as llm_err:
+            # Fall through gracefully to keyword router if LLM translation/execution fails
+            pass
 
-    elif any(k in q for k in ["bottleneck", "single point", "failure", "centrality"]):
-        cypher = """
-        MATCH (s:Service)
-        OPTIONAL MATCH (s)<-[i:CALLS]-(u:Service)
-        OPTIONAL MATCH (s)-[o:CALLS]->(d:Service)
-        WITH s, count(DISTINCT u) AS in_deg, count(DISTINCT d) AS out_deg
-        RETURN s.name AS service, s.tier AS tier, in_deg, out_deg, (in_deg + out_deg) AS total_connections
-        ORDER BY total_connections DESC
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        top = records[0]
-        answer = f"The primary architectural choke point is **{top[0]}** ({top[1]}) with **{top[4]} total connections** (calls {top[3]} services, called by {top[2]})."
+    # 3. Deterministic Keyword-Routing Fallback
+    try:
+        tools = GraphTools()
+        if any(k in q for k in ["on call", "oncall", "who is on call", "responder"]):
+            cypher = """
+            MATCH (e:Engineer)-[:ON_CALL_FOR]->(t:Team)
+            RETURN e.name AS engineer, e.email AS email, e.role AS role, t.name AS team, t.slack AS slack
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            roster_str = ", ".join([f"**{r[0]}** ({r[2]}) for *{r[3]}* on `{r[4]}`" for r in records])
+            answer = f"Currently active on-call engineers:\n{roster_str}" if records else "No on-call engineers found."
 
-    elif any(k in q for k in ["database", "db", "storage", "postgres", "cockroach", "redis"]):
-        cypher = """
-        MATCH (s:Service)-[r:DEPENDS_ON]->(db:Database)
-        RETURN s.name AS service, db.name AS database, db.engine AS engine, r.mode AS access_mode
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        items = "\n".join([f"• `{r[0]}` depends on **{r[1]}** ({r[2]}) in `{r[3]}` mode" for r in records])
-        answer = f"Company Datastore Dependencies:\n{items}"
+        elif any(k in q for k in ["bottleneck", "single point", "failure", "centrality"]):
+            cypher = """
+            MATCH (s:Service)
+            OPTIONAL MATCH (s)<-[i:CALLS]-(u:Service)
+            OPTIONAL MATCH (s)-[o:CALLS]->(d:Service)
+            WITH s, count(DISTINCT u) AS in_deg, count(DISTINCT d) AS out_deg
+            RETURN s.name AS service, s.tier AS tier, in_deg, out_deg, (in_deg + out_deg) AS total_connections
+            ORDER BY total_connections DESC
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            if records:
+                top = records[0]
+                answer = f"The primary architectural choke point is **{top[0]}** ({top[1]}) with **{top[4]} total connections** (calls {top[3]} services, called by {top[2]})."
+            else:
+                answer = "No service bottlenecks found."
 
-    elif any(k in q for k in ["team", "teams", "owner", "owns", "ownership"]):
-        cypher = """
-        MATCH (t:Team)-[:OWNS]->(s:Service)
-        RETURN t.name AS team, t.slack AS slack, collect(s.name) AS owned_services
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        items = "\n".join([f"• **{r[0]}** (`{r[1]}`): {', '.join(r[2])}" for r in records])
-        answer = f"Engineering Team Ownership:\n{items}"
+        elif any(k in q for k in ["database", "db", "storage", "postgres", "cockroach", "redis"]):
+            cypher = """
+            MATCH (s:Service)-[r:DEPENDS_ON]->(db:Database)
+            RETURN s.name AS service, db.name AS database, db.engine AS engine, r.mode AS access_mode
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            items = "\n".join([f"- `{r[0]}` depends on **{r[1]}** ({r[2]}) in `{r[3]}` mode" for r in records])
+            answer = f"Company Datastore Dependencies:\n{items}" if records else "No database dependencies found."
 
-    elif any(k in q for k in ["commit", "commits", "pr", "pull request", "git", "author"]):
-        cypher = """
-        MATCH (c:Commit)-[:AUTHORED_BY]->(e:Engineer)
-        MATCH (c)-[:DEPLOYED_TO]->(s:Service)
-        RETURN c.sha AS sha, c.message AS message, e.name AS author, s.name AS service
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        items = "\n".join([f"• Commit `{r[0]}` by **{r[2]}** deployed to *{r[3]}*: \"{r[1]}\"" for r in records])
-        answer = f"Recent Git Deployments:\n{items}"
+        elif any(k in q for k in ["team", "teams", "owner", "owns", "ownership"]):
+            cypher = """
+            MATCH (t:Team)-[:OWNS]->(s:Service)
+            RETURN t.name AS team, t.slack AS slack, collect(s.name) AS owned_services
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            items = "\n".join([f"- **{r[0]}** (`{r[1]}`): {', '.join(r[2])}" for r in records])
+            answer = f"Engineering Team Ownership:\n{items}" if records else "No team ownership edges found."
 
-    elif any(k in q for k in ["runbook", "runbooks", "sop", "procedure", "mitigation"]):
-        cypher = """
-        MATCH (r:Runbook)
-        RETURN r.id AS id, r.title AS title, r.automatedAction AS action, r.steps AS steps
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        items = "\n".join([f"• **{r[0]}**: {r[1]} (Action: `{r[2]}`)" for r in records])
-        answer = f"Available Operational Runbooks:\n{items}"
+        elif any(k in q for k in ["commit", "commits", "pr", "pull request", "git", "author"]):
+            cypher = """
+            MATCH (c:Commit)-[:AUTHORED_BY]->(e:Engineer)
+            MATCH (c)-[:DEPLOYED_TO]->(s:Service)
+            RETURN c.sha AS sha, c.message AS message, e.name AS author, s.name AS service
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            items = "\n".join([f"- Commit `{r[0]}` by **{r[2]}** deployed to *{r[3]}*: \"{r[1]}\"" for r in records])
+            answer = f"Recent Git Deployments:\n{items}" if records else "No recent deployment commits found."
 
-    else:
-        # Default query: general service topology
-        cypher = """
-        MATCH (s:Service)-[r:CALLS]->(target:Service)
-        RETURN s.name AS caller, target.name AS callee, r.protocol AS protocol, r.avgRps AS rps
-        """
-        res = tools.graph.query(cypher)
-        records = [list(r) for r in res.result_set]
-        answer = f"Here is the active service call-chain topology with {len(records)} active API dependencies."
+        elif any(k in q for k in ["runbook", "runbooks", "sop", "procedure", "mitigation"]):
+            cypher = """
+            MATCH (r:Runbook)
+            RETURN r.id AS id, r.title AS title, r.automatedAction AS action, r.steps AS steps
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            items = "\n".join([f"- **{r[0]}**: {r[1]} (Action: `{r[2]}`)" for r in records])
+            answer = f"Available Operational Runbooks:\n{items}" if records else "No runbooks found."
 
-    return {
-        "question": req.question,
-        "cypher": cypher.strip(),
-        "answer": answer,
-        "records": records
-    }
+        else:
+            cypher = """
+            MATCH (s:Service)-[r:CALLS]->(target:Service)
+            RETURN s.name AS caller, target.name AS callee, r.protocol AS protocol, r.avgRps AS rps
+            """
+            res = await asyncio.to_thread(tools.graph.query, cypher)
+            records = [list(r) for r in res.result_set]
+            answer = f"Active service call-chain topology with {len(records)} API dependencies."
+
+        return {
+            "question": req.question,
+            "cypher": cypher.strip(),
+            "target_graph": tools.graph_name,
+            "mode": "keyword_fallback",
+            "answer": answer,
+            "records": records
+        }
+    except Exception as e:
+        return {"question": req.question, "mode": "keyword_fallback", "error": str(e)}
 
 # =========================================================================
 # Codebase Intelligence & AST Call-Graph Endpoints
