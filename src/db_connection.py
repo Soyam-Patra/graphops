@@ -5,8 +5,29 @@ so that the application seamlessly runs locally, in Docker, on Render, or with F
 """
 
 import os
+import re
 from typing import Optional
 from falkordb import FalkorDB
+
+DEFAULT_CODEBASE_GRAPH = "codebase_graph"
+
+
+def repo_to_graph_name(repo: Optional[str] = None) -> str:
+    """
+    Maps a repository identifier (e.g. 'Soyam-Patra/CineVision-AI') to an isolated
+    FalkorDB graph keyspace ('codebase_graph__soyam_patra__cinevision_ai').
+    Returns 'codebase_graph' when repo is unset or default for backwards compatibility.
+    """
+    if not repo:
+        return DEFAULT_CODEBASE_GRAPH
+    cleaned = repo.strip()
+    if not cleaned or cleaned.lower() in {"default", "codebase_graph", "."}:
+        return DEFAULT_CODEBASE_GRAPH
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", cleaned.lower()).strip("_")
+    if not slug or slug in {"graphops", "soyam_patra_graphops"}:
+        return DEFAULT_CODEBASE_GRAPH
+    return f"{DEFAULT_CODEBASE_GRAPH}__{slug}"
+
 
 def get_falkordb_client(
     host: Optional[str] = None,

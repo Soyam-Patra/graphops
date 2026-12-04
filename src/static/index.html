@@ -696,13 +696,22 @@
       <div id="detail-content-graph" class="detail-tab-pane" style="display: none;">
         <div class="grid-2" style="grid-template-columns: 7fr 3fr; align-items: start;">
           <div class="card" style="padding: 12px;">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px;">
-              <div style="flex: 1; max-width: 360px;">
-                <input type="text" id="graph-search-input" class="input input-mono" placeholder="Filter node by function or file name..." oninput="onGraphSearchInput(this.value)">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; gap: 8px; flex: 1; min-width: 260px;">
+                <input type="text" id="graph-search-input" class="input input-mono" placeholder="Focus node..." oninput="onGraphSearchInput(this.value)">
+                <input type="text" id="graph-file-filter" class="input input-mono" placeholder="File prefix (e.g. src/)" style="max-width: 170px;" onchange="reloadGraphWithFilters()">
+                <select id="graph-type-filter" class="input" style="max-width: 130px;" onchange="reloadGraphWithFilters()">
+                  <option value="">All types</option>
+                  <option value="Function,File">Functions &amp; Files</option>
+                  <option value="Function">Functions only</option>
+                  <option value="Commit,Engineer,File">Commits &amp; Files</option>
+                </select>
               </div>
-              <div style="display: flex; gap: 8px;">
-                <button class="btn btn-secondary btn-sm" onclick="resetGraphFocus()">Fit canvas</button>
-                <button class="btn btn-secondary btn-sm" onclick="loadCodebaseGraph()">Reload</button>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <span id="graph-pagination-meta" style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">—</span>
+                <button id="btn-graph-load-more" class="btn btn-secondary btn-sm" style="display: none;" onclick="loadMoreGraphNodes()">Load more</button>
+                <button class="btn btn-secondary btn-sm" onclick="resetGraphFocus()">Fit</button>
+                <button class="btn btn-secondary btn-sm" onclick="reloadGraphWithFilters()">Reload</button>
               </div>
             </div>
             <div id="topology-canvas"></div>
@@ -1452,9 +1461,14 @@
     // ==============================================================
     // CODEBASE DETAIL: OVERVIEW, GRAPH, BLAST RADIUS, INCIDENTS, QUERY
     // ==============================================================
+    function repoQuerySuffix(hasExistingParams = false) {
+      if (!currentMonitoredRepo) return '';
+      return `${hasExistingParams ? '&' : '?'}repo=${encodeURIComponent(currentMonitoredRepo)}`;
+    }
+
     async function loadCodebaseOverview() {
       try {
-        const res = await fetch('/api/codebase/overview');
+        const res = await fetch(`/api/codebase/overview${repoQuerySuffix()}`);
         const data = await res.json();
         applyOverviewData(data);
       } catch (e) {
@@ -1524,7 +1538,7 @@
         const res = await fetch('/api/codebase/blast-radius', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ function_name: funcName, max_hops: 4 })
+          body: JSON.stringify({ function_name: funcName, max_hops: 4, repo: currentMonitoredRepo })
         });
         const data = await res.json();
         if (data.error) {
@@ -1555,12 +1569,43 @@
       }
     }
 
-    async function loadCodebaseGraph() {
+    let graphOffset = 0;
+    const GRAPH_PAGE_SIZE = 120;
+    let allGraphEdges = [];
+
+    function reloadGraphWithFilters() {
+      graphOffset = 0;
+      allGraphNodes = [];
+      allGraphEdges = [];
+      loadCodebaseGraph(false);
+    }
+
+    function loadMoreGraphNodes() {
+      graphOffset += GRAPH_PAGE_SIZE;
+      loadCodebaseGraph(true);
+    }
+
+    async function loadCodebaseGraph(append = false) {
       try {
-        const res = await fetch('/api/codebase/graph');
+        const filePrefix = (document.getElementById('graph-file-filter')?.value || '').trim();
+        const nodeTypes = (document.getElementById('graph-type-filter')?.value || '').trim();
+        const params = new URLSearchParams({
+          limit: String(GRAPH_PAGE_SIZE),
+          offset: String(append ? graphOffset : 0)
+        });
+        if (currentMonitoredRepo) params.set('repo', currentMonitoredRepo);
+        if (filePrefix) params.set('file_prefix', filePrefix);
+        if (nodeTypes) params.set('node_types', nodeTypes);
+
+        const res = await fetch(`/api/codebase/graph?${params.toString()}`);
         const data = await res.json();
         const container = document.getElementById('topology-canvas');
+        const metaEl = document.getElementById('graph-pagination-meta');
+        const moreBtn = document.getElementById('btn-graph-load-more');
+
         if (data.error) {
+          if (metaEl) metaEl.innerText = '—';
+          if (moreBtn) moreBtn.style.display = 'none';
           container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#8b949e; gap:12px; padding:24px; text-align:center;">
             <div style="font-weight:600; color:#ff7b72;">${data.error}</div>
             <div style="font-size:12px;">Click below to parse and render the repository graph.</div>
@@ -1568,24 +1613,44 @@
           </div>`;
           return;
         }
-        if (!data.nodes || data.nodes.length === 0) {
+
+        const incomingNodes = data.nodes || [];
+        const incomingEdges = data.edges || [];
+        if (append) {
+          const existingIds = new Set(allGraphNodes.map(n => n.id));
+          incomingNodes.forEach(n => { if (!existingIds.has(n.id)) allGraphNodes.push(n); });
+          allGraphEdges = allGraphEdges.concat(incomingEdges);
+        } else {
+          graphOffset = 0;
+          allGraphNodes = incomingNodes;
+          allGraphEdges = incomingEdges;
+        }
+
+        const pg = data.pagination || {};
+        if (metaEl) {
+          metaEl.innerText = `${allGraphNodes.length}/${pg.filtered_nodes ?? allGraphNodes.length} nodes`;
+        }
+        if (moreBtn) {
+          moreBtn.style.display = pg.has_more ? 'inline-flex' : 'none';
+        }
+
+        if (allGraphNodes.length === 0) {
           container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#8b949e; gap:12px; padding:24px; text-align:center;">
-            <div style="font-weight:600; color:#e6edf3;">No graph nodes indexed yet.</div>
+            <div style="font-weight:600; color:#e6edf3;">No graph nodes match the current filter.</div>
             <button class="btn btn-primary btn-sm" onclick="resyncCodebaseGraph(event)">Index codebase graph</button>
           </div>`;
           return;
         }
 
-        allGraphNodes = data.nodes;
         if (typeof vis === 'undefined') {
           container.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:#e6edf3; gap:8px; padding:24px; text-align:center;">
-            <div style="font-weight:600;">Graph ready: ${data.nodes.length} nodes and ${data.edges.length} edges.</div>
+            <div style="font-weight:600;">Graph ready: ${allGraphNodes.length} nodes and ${allGraphEdges.length} edges.</div>
             <div style="font-size:12px; color:#8b949e;">Vis.js library unavailable in current browser session.</div>
           </div>`;
           return;
         }
-        const nodesDataSet = new vis.DataSet(data.nodes);
-        const edgesDataSet = new vis.DataSet(data.edges);
+        const nodesDataSet = new vis.DataSet(allGraphNodes);
+        const edgesDataSet = new vis.DataSet(allGraphEdges);
 
         const options = {
           physics: {
@@ -1595,6 +1660,7 @@
           interaction: { hover: true, tooltipDelay: 200 }
         };
 
+        if (visNetwork) visNetwork.destroy();
         visNetwork = new vis.Network(container, { nodes: nodesDataSet, edges: edgesDataSet }, options);
 
         visNetwork.on('click', (params) => {
@@ -1629,7 +1695,7 @@
       const res = await fetch('/api/codebase/blast-radius', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ function_name: funcName, max_hops: 4 })
+        body: JSON.stringify({ function_name: funcName, max_hops: 4, repo: currentMonitoredRepo })
       });
       const data = await res.json();
       const impacted = data.impacted_functions || [];
@@ -1655,7 +1721,7 @@
     let _cachedIncidents = [];
     async function loadCodebaseIncidents() {
       try {
-        const res = await fetch('/api/codebase/incidents');
+        const res = await fetch(`/api/codebase/incidents${repoQuerySuffix()}`);
         const data = await res.json();
         const container = document.getElementById('incidents-container');
         _cachedIncidents = data.incidents || [];
@@ -1703,7 +1769,7 @@
       const res = await fetch('/api/codebase/blast-radius', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ function_name: func, max_hops: 4 })
+        body: JSON.stringify({ function_name: func, max_hops: 4, repo: currentMonitoredRepo })
       });
       const data = await res.json();
       const callers = data.impacted_functions || [];
@@ -1743,7 +1809,8 @@
             failing_file: file,
             error_message: err,
             author: 'Soyam',
-            commit_sha: '86e6fd7'
+            commit_sha: '86e6fd7',
+            repo: currentMonitoredRepo
           })
         });
         const data = await res.json();
@@ -1765,7 +1832,18 @@
 
     async function openProposeRecoveryModal() {
       if (!pendingRevertData) {
-        pendingRevertData = { func: 'charge_card', sha: '86e6fd7', incId: 'INC-CI-42', file: 'src/payment_gateway.py' };
+        if (_cachedIncidents && _cachedIncidents.length > 0) {
+          const active = _cachedIncidents.find(i => i.status === 'ACTIVE') || _cachedIncidents[0];
+          pendingRevertData = {
+            func: active.failing_function,
+            sha: active.commit_sha || 'HEAD',
+            incId: active.id,
+            file: active.failing_file
+          };
+        } else {
+          showToast('No incident selected. Simulate or select an incident first.', true);
+          return;
+        }
       }
       showToast('Diagnosing failure evidence and drafting minimal patch...');
 
@@ -2026,7 +2104,7 @@
 
     async function loadAuditTrail() {
       try {
-        const res = await fetch('/api/codebase/audit');
+        const res = await fetch(`/api/codebase/audit${repoQuerySuffix()}`);
         const data = await res.json();
         const container = document.getElementById('audit-trail-container');
         const actions = data.recovery_actions || [];

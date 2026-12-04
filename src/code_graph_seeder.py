@@ -18,14 +18,21 @@ if PROJECT_ROOT not in sys.path:
 from typing import Dict, Any, List, Optional
 from falkordb import FalkorDB
 from src.code_parser import CodebaseParser
+from src.db_connection import repo_to_graph_name
 
 CODEBASE_GRAPH = "codebase_graph"
 
 class CodebaseGraphSeeder:
-    def __init__(self, host: Optional[str] = None, port: Optional[int] = None, graph_name: str = CODEBASE_GRAPH):
+    def __init__(
+        self,
+        host: Optional[str] = None,
+        port: Optional[int] = None,
+        graph_name: Optional[str] = None,
+        repo: Optional[str] = None,
+    ):
         self.host = host if (host is not None and host != "localhost") else os.getenv("FALKORDB_HOST", "localhost")
         self.port = port if (port is not None and port != 6379) else int(os.getenv("FALKORDB_PORT", 6379))
-        self.graph_name = graph_name
+        self.graph_name = graph_name or repo_to_graph_name(repo)
         self.password = os.getenv("FALKORDB_PASSWORD") or None
         self.username = os.getenv("FALKORDB_USERNAME") or None
         kwargs = {"host": self.host, "port": self.port}

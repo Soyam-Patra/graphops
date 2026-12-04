@@ -8,13 +8,20 @@ import os
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 from src.code_tools import CodebaseTools
+from src.db_connection import repo_to_graph_name
 from falkordb import FalkorDB
 
 class GitHubWatcher:
-    def __init__(self, host: Optional[str] = None, port: Optional[int] = None, graph_name: str = "codebase_graph"):
+    def __init__(
+        self,
+        host: Optional[str] = None,
+        port: Optional[int] = None,
+        graph_name: Optional[str] = None,
+        repo: Optional[str] = None,
+    ):
         self.host = host if (host is not None and host != "localhost") else os.getenv("FALKORDB_HOST", "localhost")
         self.port = port if (port is not None and port != 6379) else int(os.getenv("FALKORDB_PORT", 6379))
-        self.graph_name = graph_name
+        self.graph_name = graph_name or repo_to_graph_name(repo)
         self.tools = CodebaseTools(host=self.host, port=self.port, graph_name=self.graph_name)
         self.password = os.getenv("FALKORDB_PASSWORD") or None
         self.username = os.getenv("FALKORDB_USERNAME") or None

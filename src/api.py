@@ -6,9 +6,10 @@ and inspect real-time agent audit logs.
 
 import os
 import time
+import asyncio
 import requests
 from typing import Dict, Any, Optional, List
-from fastapi import FastAPI, BackgroundTasks, Request
+from fastapi import FastAPI, BackgroundTasks, Request, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,6 +26,9 @@ from src.github_watcher import GitHubWatcher
 from src.sandbox_engine import SandboxEngine
 from src.failure_analyzer import FailureAnalyzer, FailureEvidence
 from src.recovery_engine import TargetedRecoveryEngine, RecoverySafetyError, DirtyWorkingTreeError, StalePatchError
+from src.db_connection import repo_to_graph_name
+from src.repo_registry import REPO_REGISTRY
+from src.job_manager import JOB_MANAGER
 
 app = FastAPI(title="GraphOps: Autonomous Multi-Agent SRE Swarm", version="1.0.0")
 
@@ -332,14 +336,115 @@ async def chat_with_company_brain(req: ChatRequest) -> Dict[str, Any]:
 
 class CodebaseScanRequest(BaseModel):
     repo_path: str = "."
+    repo: Optional[str] = None
+    async_mode: bool = False
 
 class BlastRadiusRequest(BaseModel):
     function_name: str
     max_hops: int = 4
+    repo: Optional[str] = None
 
 class RevertTicketRequest(BaseModel):
     function_name: str
     error_symptom: str = "Regression or incident detected in downstream service"
+    repo: Optional[str] = None
+
+
+def _resolve_repo_id(repo: Optional[str] = None) -> Optional[str]:
+    """Resolves explicit repo param, falling back to active monitored repo if set."""
+    if repo and repo.strip():
+        return repo.strip()
+    active_id = REPO_REGISTRY.get_active_repo_id()
+    if active_id:
+        return active_id
+    monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+    return monitored.get("name")
+
+
+def _make_codebase_tools(repo: Optional[str] = None) -> CodebaseTools:
+    """Returns CodebaseTools scoped to the target repository graph (zero-arg when default)."""
+    if repo and repo_to_graph_name(repo) != "codebase_graph":
+        return CodebaseTools(repo=repo)
+    return CodebaseTools()
+
+
+def _make_codebase_seeder(repo: Optional[str] = None) -> CodebaseGraphSeeder:
+    """Returns CodebaseGraphSeeder scoped to the target repository graph (zero-arg when default)."""
+    if repo and repo_to_graph_name(repo) != "codebase_graph":
+        return CodebaseGraphSeeder(repo=repo)
+    return CodebaseGraphSeeder()
+
+
+def _make_github_watcher(repo: Optional[str] = None) -> GitHubWatcher:
+    """Returns GitHubWatcher scoped to the target repository graph (zero-arg when default)."""
+    if repo and repo_to_graph_name(repo) != "codebase_graph":
+        return GitHubWatcher(repo=repo)
+    return GitHubWatcher()
+
+
+def _filter_and_paginate_graph(
+    nodes: List[Dict[str, Any]],
+    edges: List[Dict[str, Any]],
+    limit: int = 120,
+    offset: int = 0,
+    file_prefix: Optional[str] = None,
+    focus_node: Optional[str] = None,
+    node_types: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Applies node type, file path prefix, focus-node ego neighborhood, and offset/limit pagination."""
+    total_nodes = len(nodes)
+    total_edges = len(edges)
+    filtered_nodes = list(nodes)
+
+    if node_types:
+        allowed_types = {t.strip().lower() for t in node_types.split(",") if t.strip()}
+        if allowed_types:
+            filtered_nodes = [n for n in filtered_nodes if str(n.get("group", "")).lower() in allowed_types]
+
+    if file_prefix:
+        prefix_lower = file_prefix.strip().lower()
+        def _matches_prefix(n: Dict[str, Any]) -> bool:
+            if n.get("group") == "Repository":
+                return True
+            meta = f"{n.get('file_path', '')} {n.get('title', '')} {n.get('label', '')}".lower()
+            return prefix_lower in meta
+        filtered_nodes = [n for n in filtered_nodes if _matches_prefix(n)]
+
+    if focus_node:
+        focus_lower = focus_node.strip().lower()
+        seed_ids = {
+            n["id"] for n in filtered_nodes
+            if focus_lower in str(n.get("label", "")).lower() or focus_lower == str(n.get("id", "")).lower()
+        }
+        neighborhood_ids = set(seed_ids)
+        for e in edges:
+            if e.get("from") in seed_ids:
+                neighborhood_ids.add(e.get("to"))
+            if e.get("to") in seed_ids:
+                neighborhood_ids.add(e.get("from"))
+        filtered_nodes = [n for n in filtered_nodes if n["id"] in neighborhood_ids]
+
+    filtered_count = len(filtered_nodes)
+    safe_offset = max(0, offset)
+    safe_limit = max(1, min(limit, 500))
+    paged_nodes = filtered_nodes[safe_offset : safe_offset + safe_limit]
+    visible_ids = {n["id"] for n in paged_nodes}
+    visible_edges = [e for e in edges if e.get("from") in visible_ids and e.get("to") in visible_ids]
+
+    return {
+        "nodes": paged_nodes,
+        "edges": visible_edges,
+        "pagination": {
+            "total_nodes": total_nodes,
+            "filtered_nodes": filtered_count,
+            "total_edges": total_edges,
+            "returned_nodes": len(paged_nodes),
+            "returned_edges": len(visible_edges),
+            "offset": safe_offset,
+            "limit": safe_limit,
+            "has_more": (safe_offset + len(paged_nodes)) < filtered_count,
+        },
+    }
 
 def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Optional[str] = None, repo_url: Optional[str] = None) -> Dict[str, Any]:
     """Builds overview metrics, bottlenecks, and Vis.js graph nodes/edges from CodebaseParser output."""
@@ -433,7 +538,7 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
         "font": {"color": "#ffffff", "face": "JetBrains Mono, monospace", "size": 11}
     })
 
-    files_subset = files[:40]
+    files_subset = files[:250]
     file_paths = {f.get("path", "") for f in files_subset if f.get("path")}
     for f in files_subset:
         fpath = f.get("path", "unknown")
@@ -442,6 +547,7 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
         nodes.append({
             "id": fnid,
             "label": fname,
+            "file_path": fpath,
             "group": "File",
             "title": f"Type: File\npath: {fpath}\nloc: {f.get('lines_of_code', 0)}",
             "color": color_map["File"],
@@ -455,7 +561,7 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
             "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
         })
 
-    funcs_subset = [fn for fn in functions if not fn.get("file") or fn.get("file") in file_paths][:120]
+    funcs_subset = [fn for fn in functions if not fn.get("file") or fn.get("file") in file_paths][:600]
     func_ids = {fn.get("id") for fn in funcs_subset if fn.get("id")}
     func_name_to_id = {}
     for fn in funcs_subset:
@@ -467,6 +573,7 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
         nodes.append({
             "id": fn_id,
             "label": fn_name,
+            "file_path": fn_file,
             "group": "Function",
             "title": f"Type: Function\nname: {fn_name}\nfile: {fn_file}\nline: {fn_line}",
             "color": color_map["Function"],
@@ -492,7 +599,7 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
                 "color": {"color": "#a855f7", "highlight": "#c084fc"}, "arrows": "to",
                 "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
             })
-            if len(seen_calls) >= 200:
+            if len(seen_calls) >= 800:
                 break
 
     seen_engs = set()
@@ -541,63 +648,169 @@ def _build_parsed_repo_snapshot(data: Dict[str, Any], repo_name_override: Option
         "raw_functions": functions
     }
 
+def _ingest_repository_sync(
+    source: str,
+    repo_name_override: Optional[str] = None,
+    repo_url: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Shared synchronous repository parser + FalkorDB ingestion + RepoRegistry persistence.
+    Runs safely inside worker threads (via asyncio.to_thread or JobManager).
+    """
+    parser = CodebaseParser(source)
+    data = parser.parse_repository()
+    repo_id = repo_name_override or data["repository"]
+    snapshot = _build_parsed_repo_snapshot(data, repo_name_override=repo_id, repo_url=repo_url)
+
+    falkordb_online = True
+    falkordb_error = None
+    stats: Dict[str, Any] = {}
+    try:
+        seeder = _make_codebase_seeder(repo_id)
+        stats = seeder.ingest_codebase(data)
+    except Exception as db_err:
+        falkordb_online = False
+        falkordb_error = str(db_err)
+
+    snapshot["metrics"] = stats
+    snapshot["falkordb_online"] = falkordb_online
+    snapshot["overview"]["falkordb_online"] = falkordb_online
+    if falkordb_error:
+        snapshot["overview"]["falkordb_error"] = falkordb_error
+
+    latest_sha = snapshot["overview"].get("indexed_revision", "HEAD")
+    REPO_REGISTRY.upsert_repo(
+        repo_id=repo_id,
+        name=snapshot["name"],
+        url=repo_url,
+        local_path=snapshot["local_path"],
+        last_sha=latest_sha,
+        files_count=snapshot["files_count"],
+        functions_count=snapshot["functions_count"],
+        calls_count=snapshot["calls_count"],
+        commits_count=snapshot["commits_count"],
+        falkordb_online=falkordb_online,
+        snapshot=snapshot,
+    )
+    ACTIVE_GITHUB_SESSION["monitored_repo"] = snapshot
+
+    return {
+        "data": data,
+        "snapshot": snapshot,
+        "stats": stats,
+        "falkordb_online": falkordb_online,
+        "falkordb_error": falkordb_error,
+    }
+
+
 @app.post("/api/codebase/scan")
 async def scan_and_ingest_codebase(req: CodebaseScanRequest) -> Dict[str, Any]:
     """
     Parses any target Git repository's AST functions, calls, and commits,
-    and seeds them into the FalkorDB 'codebase_graph' multigraph.
+    and seeds them into an isolated FalkorDB codebase graph.
     """
-    global ACTIVE_GITHUB_SESSION
     try:
-        parser = CodebaseParser(req.repo_path)
-        data = parser.parse_repository()
-        snapshot = _build_parsed_repo_snapshot(data, repo_url=req.repo_path if req.repo_path.startswith(("http://", "https://", "git@")) else None)
+        repo_url = req.repo_path if req.repo_path.startswith(("http://", "https://", "git@")) else None
+        if req.async_mode:
+            job = JOB_MANAGER.submit(
+                "scan",
+                req.repo or req.repo_path,
+                _ingest_repository_sync,
+                req.repo_path,
+                req.repo,
+                repo_url,
+            )
+            return {"status": "QUEUED", "job_id": job["job_id"], "job": job}
 
-        falkordb_online = True
-        falkordb_error = None
-        stats = {}
-        try:
-            seeder = CodebaseGraphSeeder()
-            stats = seeder.ingest_codebase(data)
-        except Exception as db_err:
-            falkordb_online = False
-            falkordb_error = str(db_err)
-
-        snapshot["metrics"] = stats
-        snapshot["falkordb_online"] = falkordb_online
-        ACTIVE_GITHUB_SESSION["monitored_repo"] = snapshot
-
+        res = await asyncio.to_thread(_ingest_repository_sync, req.repo_path, req.repo, repo_url)
+        data = res["data"]
+        snapshot = res["snapshot"]
         return {
             "status": "SUCCESS",
             "repository": data["repository"],
+            "graph_name": repo_to_graph_name(req.repo or data["repository"]),
             "repo_path": data["repo_path"],
-            "falkordb_online": falkordb_online,
-            "falkordb_error": falkordb_error,
-            "metrics": stats,
+            "falkordb_online": res["falkordb_online"],
+            "falkordb_error": res["falkordb_error"],
+            "metrics": res["stats"],
             "overview": snapshot["overview"],
             "parsed_summary": {
                 "files": len(data["files"]),
                 "functions": len(data["functions"]),
                 "calls": len(data["calls"]),
-                "commits": len(data["commits"])
-            }
+                "commits": len(data["commits"]),
+            },
         }
     except Exception as e:
         return {"status": "ERROR", "error": str(e)}
 
+
+@app.get("/api/codebase/repos")
+async def list_indexed_repositories() -> Dict[str, Any]:
+    """Lists all indexed repositories and their isolated FalkorDB graph names."""
+    repos = await asyncio.to_thread(REPO_REGISTRY.list_repos)
+    return {
+        "status": "SUCCESS",
+        "active_repo": REPO_REGISTRY.get_active_repo_id(),
+        "repos": repos,
+    }
+
+
+@app.delete("/api/codebase/repos/{repo_id:path}")
+async def delete_indexed_repository(repo_id: str) -> Dict[str, Any]:
+    """Deletes an indexed repository's isolated graph and registry record."""
+    return await asyncio.to_thread(REPO_REGISTRY.delete_repo, repo_id)
+
+
+@app.get("/api/jobs")
+async def list_background_jobs(limit: int = Query(default=20, ge=1, le=100)) -> Dict[str, Any]:
+    """Lists recent background indexing/verification jobs."""
+    return {"status": "SUCCESS", "jobs": JOB_MANAGER.list_recent(limit=limit)}
+
+
+@app.get("/api/jobs/{job_id}")
+async def get_background_job_status(job_id: str) -> Dict[str, Any]:
+    """Returns execution status and summary for a background job."""
+    job = JOB_MANAGER.get(job_id)
+    if not job:
+        return {"status": "NOT_FOUND", "job_id": job_id}
+    if job["status"] == "COMPLETED" and isinstance(job.get("result"), dict):
+        snap = job["result"].get("snapshot") or {}
+        return {
+            "job_id": job["job_id"],
+            "job_type": job["job_type"],
+            "target": job["target"],
+            "status": job["status"],
+            "created_at": job["created_at"],
+            "started_at": job["started_at"],
+            "finished_at": job["finished_at"],
+            "falkordb_online": job["result"].get("falkordb_online"),
+            "overview": snap.get("overview"),
+        }
+    return job
+
+
 @app.get("/api/codebase/graph")
-async def get_codebase_graph_data() -> Dict[str, Any]:
+async def get_codebase_graph_data(
+    repo: Optional[str] = Query(default=None),
+    limit: int = Query(default=120, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    file_prefix: Optional[str] = Query(default=None),
+    focus_node: Optional[str] = Query(default=None),
+    node_types: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
     """
-    Extracts nodes and relationships from FalkorDB's 'codebase_graph'
-    formatted for the interactive Vis.js canvas.
+    Extracts paginated/filtered nodes and relationships from the target repository's
+    FalkorDB graph (or cached AST snapshot when DB is offline) for Vis.js.
     """
+    target_repo = _resolve_repo_id(repo)
     try:
-        tools = CodebaseTools()
+        tools = _make_codebase_tools(target_repo)
         node_query = "MATCH (n) RETURN id(n), labels(n), properties(n)"
         edge_query = "MATCH (a)-[r]->(b) RETURN id(a), id(b), type(r), properties(r)"
 
-        n_res = tools.graph.query(node_query).result_set
-        e_res = tools.graph.query(edge_query).result_set
+        n_res = await asyncio.to_thread(lambda: tools.graph.query(node_query).result_set)
+        e_res = await asyncio.to_thread(lambda: tools.graph.query(edge_query).result_set)
 
         color_map = {
             "Function": {"background": "#8b5cf6", "border": "#a78bfa", "highlight": "#c084fc"},
@@ -626,6 +839,7 @@ async def get_codebase_graph_data() -> Dict[str, Any]:
             nodes.append({
                 "id": nid,
                 "label": display_name,
+                "file_path": props.get("file") or props.get("path") or "",
                 "group": label,
                 "title": tooltip,
                 "color": color_map.get(label, {"background": "#475569", "border": "#94a3b8", "highlight": "#64748b"}),
@@ -661,29 +875,40 @@ async def get_codebase_graph_data() -> Dict[str, Any]:
                 "font": {"color": "#94a3b8", "size": 9, "align": "middle", "face": "JetBrains Mono, monospace"}
             })
 
-        return {"nodes": nodes, "edges": edges, "falkordb_online": True}
+        paged = _filter_and_paginate_graph(
+            nodes, edges,
+            limit=limit, offset=offset,
+            file_prefix=file_prefix, focus_node=focus_node, node_types=node_types,
+        )
+        paged["falkordb_online"] = True
+        paged["graph_name"] = repo_to_graph_name(target_repo)
+        return paged
     except Exception as e:
-        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
-        if monitored.get("graph"):
-            g = monitored["graph"]
-            return {
-                "nodes": g.get("nodes", []),
-                "edges": g.get("edges", []),
-                "falkordb_online": False,
-                "falkordb_error": str(e)
-            }
+        snap = REPO_REGISTRY.get_snapshot(target_repo) or ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        if snap.get("graph"):
+            g = snap["graph"]
+            paged = _filter_and_paginate_graph(
+                g.get("nodes", []), g.get("edges", []),
+                limit=limit, offset=offset,
+                file_prefix=file_prefix, focus_node=focus_node, node_types=node_types,
+            )
+            paged["falkordb_online"] = False
+            paged["falkordb_error"] = str(e)
+            paged["graph_name"] = repo_to_graph_name(target_repo)
+            return paged
         return {"nodes": [], "edges": [], "falkordb_online": False, "error": str(e)}
 
 @app.post("/api/codebase/blast-radius")
 async def analyze_function_blast_radius(req: BlastRadiusRequest) -> Dict[str, Any]:
     """Calculates multi-hop blast radius for a given function."""
+    target_repo = _resolve_repo_id(req.repo)
     try:
-        tools = CodebaseTools()
-        return tools.calculate_function_blast_radius(req.function_name, req.max_hops)
+        tools = _make_codebase_tools(target_repo)
+        return await asyncio.to_thread(tools.calculate_function_blast_radius, req.function_name, req.max_hops)
     except Exception as e:
-        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
-        raw_calls = monitored.get("raw_calls")
-        raw_funcs = monitored.get("raw_functions") or []
+        snap = REPO_REGISTRY.get_snapshot(target_repo) or ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        raw_calls = snap.get("raw_calls")
+        raw_funcs = snap.get("raw_functions") or []
         if raw_calls is not None:
             fn_lookup = {fn.get("id"): fn for fn in raw_funcs}
             reverse_adj: Dict[str, List[Dict[str, Any]]] = {}
@@ -728,18 +953,20 @@ async def analyze_function_blast_radius(req: BlastRadiusRequest) -> Dict[str, An
 @app.post("/api/codebase/revert-ticket")
 async def generate_code_revert_ticket(req: RevertTicketRequest) -> Dict[str, Any]:
     """Automates Git author attribution and revert ticket creation."""
+    target_repo = _resolve_repo_id(req.repo)
     try:
-        tools = CodebaseTools()
-        return tools.generate_revert_ticket(req.function_name, req.error_symptom)
+        tools = _make_codebase_tools(target_repo)
+        return await asyncio.to_thread(tools.generate_revert_ticket, req.function_name, req.error_symptom)
     except Exception as e:
         return {"error": str(e)}
 
 @app.get("/api/codebase/critical")
-async def get_critical_functions() -> Dict[str, Any]:
+async def get_critical_functions(repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
     """Returns functions with highest call centrality in the codebase."""
+    target_repo = _resolve_repo_id(repo)
     try:
-        tools = CodebaseTools()
-        funcs = tools.find_most_critical_functions(limit=10)
+        tools = _make_codebase_tools(target_repo)
+        funcs = await asyncio.to_thread(tools.find_most_critical_functions, 10)
         return {"critical_functions": funcs}
     except Exception as e:
         return {"error": str(e)}
@@ -814,66 +1041,74 @@ async def execute_code_revert(req: ExecuteRevertRequest) -> Dict[str, Any]:
         return {"status": "ERROR", "error": str(e)}
 
 @app.get("/api/codebase/overview")
-async def get_codebase_overview() -> Dict[str, Any]:
-    """Returns high-level metadata and metrics for the currently indexed codebase."""
+async def get_codebase_overview(repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+    """Returns high-level metadata and metrics for the target or active indexed codebase."""
+    target_repo = _resolve_repo_id(repo)
+    if repo and repo.strip():
+        REPO_REGISTRY.set_active_repo_id(repo.strip())
     try:
-        tools = CodebaseTools()
-        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        tools = _make_codebase_tools(target_repo)
+        monitored = REPO_REGISTRY.get_snapshot(target_repo) or ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
 
-        n_res = tools.graph.query("MATCH (f:Function) RETURN count(f)").result_set
-        file_res = tools.graph.query("MATCH (f:File) RETURN count(f)").result_set
-        call_res = tools.graph.query("MATCH ()-[r:CALLS]->() RETURN count(r)").result_set
-        commit_res = tools.graph.query("MATCH (c:Commit) RETURN count(c)").result_set
+        def _query_overview():
+            n_res = tools.graph.query("MATCH (f:Function) RETURN count(f)").result_set
+            file_res = tools.graph.query("MATCH (f:File) RETURN count(f)").result_set
+            call_res = tools.graph.query("MATCH ()-[r:CALLS]->() RETURN count(r)").result_set
+            commit_res = tools.graph.query("MATCH (c:Commit) RETURN count(c)").result_set
 
-        total_funcs = n_res[0][0] if n_res else 0
-        total_files = file_res[0][0] if file_res else 0
-        total_calls = call_res[0][0] if call_res else 0
-        total_commits = commit_res[0][0] if commit_res else 0
+            total_funcs = n_res[0][0] if n_res else 0
+            total_files = file_res[0][0] if file_res else 0
+            total_calls = call_res[0][0] if call_res else 0
+            total_commits = commit_res[0][0] if commit_res else 0
 
-        c_res = tools.graph.query("""
-        MATCH (c:Commit)
-        RETURN c.sha, c.message, c.date
-        ORDER BY c.date DESC LIMIT 1
-        """).result_set
-
-        latest_commit = {
-            "sha": c_res[0][0] if c_res and c_res[0][0] else "0296410",
-            "message": c_res[0][1] if c_res and c_res[0][1] else "Clean baseline release",
-            "date": c_res[0][2] if c_res and c_res[0][2] else "Recently indexed"
-        }
-
-        inc_res = tools.graph.query("""
-        MATCH (i:Incident)
-        WHERE i.status = 'ACTIVE'
-        RETURN count(i)
-        """).result_set
-        active_incidents = inc_res[0][0] if inc_res else 0
-
-        bottlenecks = tools.find_most_critical_functions(limit=4)
-
-        try:
-            rc_res = tools.graph.query("""
+            c_res = tools.graph.query("""
             MATCH (c:Commit)
-            OPTIONAL MATCH (c)-[:AUTHORED_BY]->(eng:Engineer)
-            RETURN c.sha, c.message, c.date, eng.name
-            ORDER BY c.date DESC LIMIT 6
+            RETURN c.sha, c.message, c.date
+            ORDER BY c.date DESC LIMIT 1
             """).result_set
-        except Exception:
-            rc_res = []
-        recent_commits = [
-            {
-                "sha": (r[0] or "")[:7],
-                "message": r[1] or "",
-                "date": r[2] or "",
-                "author": r[3] or "Developer"
-            }
-            for r in rc_res
-        ]
 
-        repo_name = monitored.get("name") or "Soyam-Patra/graphops"
+            latest_commit = {
+                "sha": c_res[0][0] if c_res and c_res[0][0] else "HEAD",
+                "message": c_res[0][1] if c_res and c_res[0][1] else "Clean baseline release",
+                "date": c_res[0][2] if c_res and c_res[0][2] else "Recently indexed"
+            }
+
+            inc_res = tools.graph.query("""
+            MATCH (i:Incident)
+            WHERE i.status = 'ACTIVE'
+            RETURN count(i)
+            """).result_set
+            active_incidents = inc_res[0][0] if inc_res else 0
+
+            bottlenecks = tools.find_most_critical_functions(limit=4)
+
+            try:
+                rc_res = tools.graph.query("""
+                MATCH (c:Commit)
+                OPTIONAL MATCH (c)-[:AUTHORED_BY]->(eng:Engineer)
+                RETURN c.sha, c.message, c.date, eng.name
+                ORDER BY c.date DESC LIMIT 6
+                """).result_set
+            except Exception:
+                rc_res = []
+            recent_commits = [
+                {
+                    "sha": (r[0] or "")[:7],
+                    "message": r[1] or "",
+                    "date": r[2] or "",
+                    "author": r[3] or "Developer"
+                }
+                for r in rc_res
+            ]
+            return total_funcs, total_files, total_calls, total_commits, latest_commit, active_incidents, bottlenecks, recent_commits
+
+        total_funcs, total_files, total_calls, total_commits, latest_commit, active_incidents, bottlenecks, recent_commits = await asyncio.to_thread(_query_overview)
+
+        repo_name = target_repo or monitored.get("name") or "Soyam-Patra/graphops"
         return {
             "status": "ONLINE",
             "falkordb_online": True,
+            "graph_name": repo_to_graph_name(target_repo),
             "repository": repo_name,
             "branch": "main",
             "last_synced": "Synchronized with FalkorDB",
@@ -890,24 +1125,26 @@ async def get_codebase_overview() -> Dict[str, Any]:
             "recent_commits": recent_commits
         }
     except Exception as e:
-        monitored = ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
-        if monitored.get("overview"):
-            fallback = dict(monitored["overview"])
+        snap = REPO_REGISTRY.get_snapshot(target_repo) or ACTIVE_GITHUB_SESSION.get("monitored_repo") or {}
+        if snap.get("overview"):
+            fallback = dict(snap["overview"])
             fallback["falkordb_online"] = False
             fallback["falkordb_error"] = str(e)
+            fallback["graph_name"] = repo_to_graph_name(target_repo)
             return fallback
         return {"status": "ERROR", "falkordb_online": False, "error": str(e)}
 
 @app.get("/api/codebase/incidents")
-async def get_codebase_incidents() -> Dict[str, Any]:
-    """Returns active and resolved CI/CD incidents from FalkorDB codebase_graph."""
+async def get_codebase_incidents(repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+    """Returns real active and resolved CI/CD incidents from the repository's FalkorDB graph."""
+    target_repo = _resolve_repo_id(repo)
     try:
-        tools = CodebaseTools()
-        res = tools.graph.query("""
+        tools = _make_codebase_tools(target_repo)
+        res = await asyncio.to_thread(lambda: tools.graph.query("""
         MATCH (i:Incident)
         RETURN i.id, i.failing_function, i.failing_file, i.error_message, i.commit_sha, i.pr_number, i.status, i.severity, i.timestamp, i.impacted_count
         ORDER BY i.timestamp DESC
-        """).result_set
+        """).result_set)
 
         incidents = []
         for r in res:
@@ -924,36 +1161,23 @@ async def get_codebase_incidents() -> Dict[str, Any]:
                 "impacted_count": r[9] or 0
             })
 
-        if not incidents:
-            incidents = [{
-                "id": "INC-CI-42",
-                "failing_function": "calculate_function_blast_radius",
-                "failing_file": "src/code_tools.py",
-                "error_message": "AttributeError: 'NoneType' object has no attribute 'result_set'",
-                "commit_sha": "86e6fd7",
-                "pr_number": 42,
-                "status": "ACTIVE",
-                "severity": "HIGH",
-                "timestamp": "2026-10-17T18:00:00Z",
-                "impacted_count": 4
-            }]
-
-        return {"status": "SUCCESS", "incidents": incidents}
+        return {"status": "SUCCESS", "incidents": incidents, "graph_name": repo_to_graph_name(target_repo)}
     except Exception as e:
         return {"status": "ERROR", "error": str(e), "incidents": []}
 
 @app.get("/api/codebase/audit")
-async def get_codebase_audit() -> Dict[str, Any]:
+async def get_codebase_audit(repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
     """Returns audit trail of recovery actions and verification records from FalkorDB."""
+    target_repo = _resolve_repo_id(repo)
     try:
-        tools = CodebaseTools()
+        tools = _make_codebase_tools(target_repo)
         mem = AgentMemoryEngine()
 
-        rec_res = tools.graph.query("""
+        rec_res = await asyncio.to_thread(lambda: tools.graph.query("""
         MATCH (r:RecoveryAction)
         RETURN r.action_id, r.action_type, r.target_commit, r.target_function, r.status, r.verified_exit_code, r.tests_passed, r.timestamp
         ORDER BY r.timestamp DESC LIMIT 20
-        """).result_set
+        """).result_set)
 
         recovery_actions = []
         for r in rec_res:
@@ -968,10 +1192,11 @@ async def get_codebase_audit() -> Dict[str, Any]:
                 "timestamp": r[7] or "Just now"
             })
 
-        episodes = mem.get_all_episodes()
+        episodes = await asyncio.to_thread(mem.get_all_episodes)
 
         return {
             "status": "SUCCESS",
+            "graph_name": repo_to_graph_name(target_repo),
             "recovery_actions": recovery_actions,
             "episodes": episodes[:10]
         }
@@ -989,22 +1214,24 @@ class GitHubSimulateRequest(BaseModel):
     error_message: str = "AttributeError: 'NoneType' object has no attribute 'result_set'"
     author: str = "Soyam"
     commit_sha: str = "86e6fd7"
+    repo: Optional[str] = None
 
 @app.post("/api/github/webhook")
 async def receive_github_webhook(request: Request) -> Dict[str, Any]:
     """
     Receives and processes live GitHub Webhook events (push, pull_request, workflow_run).
-    Incrementally updates FalkorDB and calculates blast radius on breaking changes.
+    Incrementally updates the target repository's FalkorDB graph and calculates blast radius.
     """
     try:
         event = request.headers.get("X-GitHub-Event", "push")
         payload = await request.json()
-        watcher = GitHubWatcher()
+        repo_full = (payload.get("repository") or {}).get("full_name") or (payload.get("repository") or {}).get("name")
+        watcher = _make_github_watcher(repo_full)
 
         if event == "push":
-            return watcher.handle_push_event(payload)
+            return await asyncio.to_thread(watcher.handle_push_event, payload)
         elif event in ["workflow_run", "check_run", "ci_failure"]:
-            return watcher.handle_ci_failure_event(payload)
+            return await asyncio.to_thread(watcher.handle_ci_failure_event, payload)
         else:
             return {"status": "IGNORED", "event": event, "message": f"Event '{event}' acknowledged."}
     except Exception as e:
@@ -1016,10 +1243,11 @@ async def simulate_github_event(req: GitHubSimulateRequest) -> Dict[str, Any]:
     Simulates a live developer commit or CI/CD test failure directly from the web UI.
     """
     try:
-        watcher = GitHubWatcher()
+        target_repo = _resolve_repo_id(req.repo)
+        watcher = _make_github_watcher(target_repo)
         if req.event_type == "push":
             simulated_payload = {
-                "repository": {"name": "graphops"},
+                "repository": {"name": target_repo or "graphops"},
                 "sender": {"login": req.author.lower()},
                 "commits": [{
                     "id": f"{req.commit_sha}9999",
@@ -1029,7 +1257,7 @@ async def simulate_github_event(req: GitHubSimulateRequest) -> Dict[str, Any]:
                     "added": []
                 }]
             }
-            return watcher.handle_push_event(simulated_payload)
+            return await asyncio.to_thread(watcher.handle_push_event, simulated_payload)
         else:
             simulated_payload = {
                 "failing_function": req.failing_function,
@@ -1038,7 +1266,7 @@ async def simulate_github_event(req: GitHubSimulateRequest) -> Dict[str, Any]:
                 "commit_sha": req.commit_sha,
                 "pr_number": 42
             }
-            return watcher.handle_ci_failure_event(simulated_payload)
+            return await asyncio.to_thread(watcher.handle_ci_failure_event, simulated_payload)
     except Exception as e:
         return {"status": "ERROR", "error": str(e)}
 
@@ -1053,6 +1281,7 @@ class GitHubConnectRequest(BaseModel):
 class GitHubMonitorRepoRequest(BaseModel):
     repo_url: str
     repo_name: Optional[str] = None
+    async_mode: bool = False
 
 ACTIVE_GITHUB_SESSION: Dict[str, Any] = {
     "authenticated": False,
@@ -1081,13 +1310,13 @@ async def connect_github_account(req: GitHubConnectRequest) -> Dict[str, Any]:
         repos_url = f"https://api.github.com/users/{uname}/repos?sort=updated&per_page=50"
 
     try:
-        user_resp = requests.get(user_url, headers=headers, timeout=12)
+        user_resp = await asyncio.to_thread(requests.get, user_url, headers=headers, timeout=12)
         if user_resp.status_code != 200:
             err_msg = user_resp.json().get("message", "User not found") if user_resp.status_code in [401, 403, 404] else f"HTTP {user_resp.status_code}"
             return {"status": "ERROR", "message": f"GitHub API error: {err_msg}"}
         
         user_data = user_resp.json()
-        repos_resp = requests.get(repos_url, headers=headers, timeout=12)
+        repos_resp = await asyncio.to_thread(requests.get, repos_url, headers=headers, timeout=12)
         raw_repos = repos_resp.json() if repos_resp.status_code == 200 and isinstance(repos_resp.json(), list) else []
 
         cleaned_repos = []
@@ -1120,6 +1349,7 @@ async def connect_github_account(req: GitHubConnectRequest) -> Dict[str, Any]:
         ACTIVE_GITHUB_SESSION["authenticated"] = True
         ACTIVE_GITHUB_SESSION["user"] = user_profile
         ACTIVE_GITHUB_SESSION["repos"] = cleaned_repos
+        await asyncio.to_thread(REPO_REGISTRY.save_session, True, user_profile, cleaned_repos)
 
         return {
             "status": "SUCCESS",
@@ -1133,6 +1363,12 @@ async def connect_github_account(req: GitHubConnectRequest) -> Dict[str, Any]:
 @app.get("/api/github/session")
 async def get_github_session() -> Dict[str, Any]:
     """Returns the current linked GitHub user and monitored repository state."""
+    if not ACTIVE_GITHUB_SESSION.get("authenticated"):
+        persisted = await asyncio.to_thread(REPO_REGISTRY.load_session)
+        if persisted and persisted.get("authenticated"):
+            ACTIVE_GITHUB_SESSION["authenticated"] = True
+            ACTIVE_GITHUB_SESSION["user"] = persisted.get("user")
+            ACTIVE_GITHUB_SESSION["repos"] = persisted.get("repos", [])
     return ACTIVE_GITHUB_SESSION
 
 @app.post("/api/github/disconnect")
@@ -1145,44 +1381,40 @@ async def disconnect_github_account() -> Dict[str, Any]:
         "repos": [],
         "monitored_repo": None
     }
+    await asyncio.to_thread(REPO_REGISTRY.save_session, False, None, [])
     return {"status": "DISCONNECTED", "authenticated": False}
 
 @app.post("/api/github/monitor-repo")
 async def monitor_selected_repo(req: GitHubMonitorRepoRequest) -> Dict[str, Any]:
     """
-    Ingests and begins continuous monitoring of a user's GitHub repository.
-    Clones, parses AST call-graph, and seeds FalkorDB codebase_graph.
+    Ingests and monitors a GitHub repository in its own isolated FalkorDB graph namespace.
+    Supports non-blocking async_mode=True (returns job_id for polling /api/jobs/{job_id}).
     """
-    global ACTIVE_GITHUB_SESSION
     try:
-        parser = CodebaseParser(req.repo_url)
-        data = parser.parse_repository()
-        snapshot = _build_parsed_repo_snapshot(data, repo_name_override=req.repo_name, repo_url=req.repo_url)
+        if req.async_mode:
+            job = JOB_MANAGER.submit(
+                "monitor_repo",
+                req.repo_name or req.repo_url,
+                _ingest_repository_sync,
+                req.repo_url,
+                req.repo_name,
+                req.repo_url,
+            )
+            return {"status": "QUEUED", "job_id": job["job_id"], "job": job}
 
-        falkordb_online = True
-        falkordb_error = None
-        stats = {}
-        try:
-            seeder = CodebaseGraphSeeder()
-            stats = seeder.ingest_codebase(data)
-        except Exception as db_err:
-            falkordb_online = False
-            falkordb_error = str(db_err)
-
-        snapshot["metrics"] = stats
-        snapshot["falkordb_online"] = falkordb_online
-        ACTIVE_GITHUB_SESSION["monitored_repo"] = snapshot
-
+        res = await asyncio.to_thread(_ingest_repository_sync, req.repo_url, req.repo_name, req.repo_url)
+        snapshot = res["snapshot"]
         return {
             "status": "SUCCESS",
-            "falkordb_online": falkordb_online,
-            "falkordb_error": falkordb_error,
+            "graph_name": repo_to_graph_name(req.repo_name or snapshot["name"]),
+            "falkordb_online": res["falkordb_online"],
+            "falkordb_error": res["falkordb_error"],
             "overview": snapshot["overview"],
             "monitored_repo": {
                 "name": snapshot["name"],
                 "url": snapshot["url"],
                 "local_path": snapshot["local_path"],
-                "metrics": stats,
+                "metrics": res["stats"],
                 "files_count": snapshot["files_count"],
                 "functions_count": snapshot["functions_count"],
                 "calls_count": snapshot["calls_count"],
@@ -1226,13 +1458,12 @@ async def diagnose_and_propose_recovery(req: RecoveryDiagnoseRequest) -> Dict[st
     Git candidate commit analysis with exact diff hunks, and minimal targeted patch generation.
     Places ticket in 'AWAITING_APPROVAL' state.
     """
-    try:
+    def _run_diagnose() -> Dict[str, Any]:
         repo_path = os.path.abspath(req.repo_path or ".")
         failing_func = req.failing_function or "charge_card"
         failing_file = req.failing_file or "src/payment_gateway.py"
         inc_id = req.incident_id or f"INC-{int(time.time())}"
 
-        # 1. Failure Localization
         trace_text = req.traceback or f"TypeError: unsupported operand type(s) for *: 'float' and 'NoneType'\n  File '{failing_file}', line 235, in {failing_func}\n    fee = amount * fee_multiplier"
         evidence = FailureAnalyzer.parse_traceback(
             traceback_text=trace_text,
@@ -1240,11 +1471,9 @@ async def diagnose_and_propose_recovery(req: RecoveryDiagnoseRequest) -> Dict[st
             test_command="python -m unittest discover tests/"
         )
 
-        # 2. FalkorDB Reverse Call Graph Blast Radius
-        tools = CodebaseTools()
+        tools = _make_codebase_tools(_resolve_repo_id(None))
         blast_radius = tools.calculate_function_blast_radius(failing_func, max_hops=4)
 
-        # 3. Candidate Commit Analysis via Git diffs
         engine = TargetedRecoveryEngine()
         candidates = engine.identify_candidate_commits(
             repo_path=repo_path,
@@ -1261,7 +1490,6 @@ async def diagnose_and_propose_recovery(req: RecoveryDiagnoseRequest) -> Dict[st
             "limitations": "Candidate identified via AST modification history."
         }
 
-        # 4. Targeted Patch Generation (Preserving Unrelated Changes)
         patch_data = engine.generate_targeted_patch(
             repo_path=repo_path,
             suspected_file=failing_file,
@@ -1270,7 +1498,6 @@ async def diagnose_and_propose_recovery(req: RecoveryDiagnoseRequest) -> Dict[st
             failure_evidence=evidence
         )
 
-        # 5. Multi-Agent Shared Blackboard Handoff Ticket in agent_memory_swarm
         mem = AgentMemoryEngine()
         ticket_id = mem.create_handoff_ticket(
             from_agent="TriageAgent",
@@ -1296,6 +1523,9 @@ async def diagnose_and_propose_recovery(req: RecoveryDiagnoseRequest) -> Dict[st
             "requires_human_approval": True,
             "actions": ["Apply targeted fix", "Review full diff", "Cancel"]
         }
+
+    try:
+        return await asyncio.to_thread(_run_diagnose)
     except Exception as e:
         return {"status": "ERROR", "message": str(e)}
 
@@ -1313,7 +1543,7 @@ async def apply_human_approved_recovery(req: RecoveryApplyRequest) -> Dict[str, 
             "tests_passed": False
         }
 
-    try:
+    def _run_apply() -> Dict[str, Any]:
         engine = TargetedRecoveryEngine()
         patch_data = {
             "affected_file": req.affected_file or "src/payment_gateway.py",
@@ -1345,6 +1575,9 @@ async def apply_human_approved_recovery(req: RecoveryApplyRequest) -> Dict[str, 
             )
 
         return res
+
+    try:
+        return await asyncio.to_thread(_run_apply)
     except RecoverySafetyError as rse:
         return {"status": "SAFETY_VIOLATION", "error": str(rse), "tests_passed": False}
     except Exception as e:
@@ -1354,83 +1587,60 @@ async def apply_human_approved_recovery(req: RecoveryApplyRequest) -> Dict[str, 
 async def cancel_recovery_proposal(req: RecoveryCancelRequest) -> Dict[str, Any]:
     """Cancels a pending recovery proposal without modifying working tree."""
     engine = TargetedRecoveryEngine()
-    return engine.cancel_proposal(ticket_id=req.ticket_id, reason=req.reason or "Cancelled by user")
+    return await asyncio.to_thread(engine.cancel_proposal, req.ticket_id, req.reason or "Cancelled by user")
 
 # =========================================================================
 # Verifiable Sandbox Closed-Loop Recovery Endpoints
 # =========================================================================
 
+async def _run_sandbox(method_name: str, *args: Any, **kwargs: Any) -> Dict[str, Any]:
+    """Executes SandboxEngine operations off the main event loop."""
+    try:
+        se = SandboxEngine()
+        fn = getattr(se, method_name)
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    except Exception as e:
+        return {"status": "ERROR", "message": str(e)}
+
 @app.get("/api/sandbox/status")
 async def get_sandbox_status() -> Dict[str, Any]:
     """Returns current sandbox status, test state, and last commit."""
-    try:
-        se = SandboxEngine()
-        return se.get_state()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("get_state")
 
 @app.post("/api/sandbox/init")
 async def initialize_sandbox() -> Dict[str, Any]:
     """Resets/initializes sandbox to a clean baseline commit with passing tests."""
-    try:
-        se = SandboxEngine()
-        return se.init_sandbox(force=True)
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("init_sandbox", force=True)
 
 @app.post("/api/sandbox/inject")
 async def inject_sandbox_regression() -> Dict[str, Any]:
     """Injects a real regression, commits to Git, and verifies test failure."""
-    try:
-        se = SandboxEngine()
-        return se.inject_regression()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("inject_regression")
 
 @app.post("/api/sandbox/diagnose")
 async def diagnose_sandbox_regression() -> Dict[str, Any]:
     """Traverses FalkorDB GraphBLAS blast radius and attributes commit."""
-    try:
-        se = SandboxEngine()
-        return se.diagnose_regression()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("diagnose_regression")
 
 @app.post("/api/sandbox/revert-and-verify")
 async def revert_and_verify_sandbox() -> Dict[str, Any]:
     """Genuinely executes git revert in sandbox, re-runs tests live, and verifies exit code 0."""
-    try:
-        se = SandboxEngine()
-        return se.execute_revert_and_verify()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("execute_revert_and_verify")
 
 @app.post("/api/sandbox/inject-mixed")
 async def inject_sandbox_mixed_regression() -> Dict[str, Any]:
     """Injects both an unrelated feature ([AUDIT] logging) and a regression in sandbox."""
-    try:
-        se = SandboxEngine()
-        return se.inject_mixed_regression()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("inject_mixed_regression")
 
 @app.post("/api/sandbox/targeted-propose")
 async def propose_sandbox_targeted_fix() -> Dict[str, Any]:
     """Proposes targeted fix that preserves unrelated [AUDIT] logging feature."""
-    try:
-        se = SandboxEngine()
-        return se.propose_targeted_fix()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("propose_targeted_fix")
 
 @app.post("/api/sandbox/targeted-verify")
 async def apply_and_verify_sandbox_targeted_fix() -> Dict[str, Any]:
     """Applies targeted fix with explicit approval and verifies [AUDIT] logging is preserved."""
-    try:
-        se = SandboxEngine()
-        return se.apply_targeted_fix_and_verify()
-    except Exception as e:
-        return {"status": "ERROR", "message": str(e)}
+    return await _run_sandbox("apply_targeted_fix_and_verify")
 
 if __name__ == "__main__":
     import uvicorn
