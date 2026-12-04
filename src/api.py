@@ -6,12 +6,16 @@ and inspect real-time agent audit logs.
 
 import os
 import time
+import hmac
+import hashlib
+import json
 import asyncio
+import subprocess
 import requests
 from typing import Dict, Any, Optional, List
 from fastapi import FastAPI, BackgroundTasks, Request, Query
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -32,13 +36,50 @@ from src.job_manager import JOB_MANAGER
 
 app = FastAPI(title="GraphOps: Autonomous Multi-Agent SRE Swarm", version="1.0.0")
 
+_DEFAULT_ORIGINS = [
+    "https://graphops-29w6.onrender.com",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+]
+_env_origins = os.getenv("GRAPHOPS_ALLOWED_ORIGINS", "").strip()
+ALLOWED_ORIGINS = [o.strip() for o in _env_origins.split(",") if o.strip()] if _env_origins else _DEFAULT_ORIGINS
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-GitHub-Event", "X-Hub-Signature-256"],
 )
+
+
+@app.middleware("http")
+async def api_key_auth_middleware(request: Request, call_next):
+    """
+    Enforces Bearer / X-API-Key authentication on mutating /api/ routes when
+    GRAPHOPS_API_KEY is configured. Webhooks rely on HMAC-SHA256 verification instead.
+    """
+    configured_key = os.getenv("GRAPHOPS_API_KEY", "").strip()
+    path = request.url.path
+    if (
+        configured_key
+        and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and path.startswith("/api/")
+        and path != "/api/github/webhook"
+    ):
+        provided = request.headers.get("X-API-Key", "").strip()
+        if not provided:
+            auth_hdr = request.headers.get("Authorization", "")
+            if auth_hdr.lower().startswith("bearer "):
+                provided = auth_hdr[7:].strip()
+        if not provided or not hmac.compare_digest(provided, configured_key):
+            return JSONResponse(
+                status_code=401,
+                content={"status": "UNAUTHORIZED", "error": "Missing or invalid API key."},
+            )
+    return await call_next(request)
 
 # Mount static files directory
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -975,40 +1016,83 @@ class ExecuteRevertRequest(BaseModel):
     commit_sha: str
     function_name: str
     ticket_id: Optional[str] = None
+    human_approved: bool = False
+    approver: str = "Developer"
+    repo_path: Optional[str] = None
+    repo: Optional[str] = None
+    simulate_only: bool = False
 
 @app.post("/api/codebase/execute-revert")
-async def execute_code_revert(req: ExecuteRevertRequest) -> Dict[str, Any]:
+async def execute_code_revert(req: ExecuteRevertRequest):
     """
-    Executes an automated safe Git revert action, updates FalkorDB graph state,
-    and records recovery remediation in episodic memory.
+    Executes a human-approved Git revert action (or explicitly labeled simulation if no repo_path),
+    updates FalkorDB graph state, and records recovery remediation in episodic memory.
+    Enforces ADR-009 human-approval invariant on all invocations.
     """
-    try:
-        tools = CodebaseTools()
+    if not req.human_approved:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "status": "APPROVAL_REQUIRED",
+                "falkordb_mutated": False,
+                "error": "Explicit human approval (human_approved=True) is required before executing revert actions.",
+            },
+        )
+
+    def _run_revert() -> Dict[str, Any]:
+        target_repo = _resolve_repo_id(req.repo)
+        tools = _make_codebase_tools(target_repo)
         mem = AgentMemoryEngine()
         sha = req.commit_sha.strip()
+        action_type = "SIMULATED_REVERT"
+        exit_code = 0
 
-        # Record recovery action node in FalkorDB codebase_graph
+        if req.repo_path and not req.simulate_only:
+            abs_repo = os.path.abspath(req.repo_path)
+            git_dir = os.path.join(abs_repo, ".git")
+            git_base = [
+                "git", "-c", "safe.directory=*",
+                f"--git-dir={git_dir}", f"--work-tree={abs_repo}",
+            ]
+            dirty = subprocess.run(git_base + ["status", "--porcelain"], capture_output=True, text=True)
+            if dirty.stdout.strip():
+                raise DirtyWorkingTreeError("Working tree has uncommitted changes; aborting revert.")
+            rev = subprocess.run(git_base + ["revert", "--no-edit", sha], capture_output=True, text=True)
+            if rev.returncode != 0:
+                subprocess.run(git_base + ["revert", "--abort"], capture_output=True, text=True)
+                raise RuntimeError(f"git revert failed: {rev.stderr.strip() or rev.stdout.strip()}")
+            test_res = subprocess.run(["python", "-m", "unittest", "discover", "tests/"], cwd=abs_repo, capture_output=True, text=True)
+            exit_code = test_res.returncode
+            if exit_code != 0:
+                raise RuntimeError(f"Post-revert tests failed with exit code {exit_code}.")
+            action_type = "GIT_REVERT"
+
         revert_query = """
         MERGE (c:Commit {sha: $sha})
         CREATE (r:RecoveryAction {
             action_id: $action_id,
-            action_type: 'GIT_REVERT',
+            action_type: $action_type,
             target_commit: $sha,
             target_function: $function_name,
-            status: 'EXECUTED'
+            approver: $approver,
+            verified_exit_code: $exit_code,
+            status: $status
         })
         CREATE (c)-[:REVERTED_BY]->(r)
         RETURN r.action_id
         """
-        import time
         action_id = f"REV-{sha[:7]}-{int(time.time())}"
+        status_label = "VERIFIED_PASSING" if action_type == "GIT_REVERT" else "SIMULATED_EXECUTED"
         tools.graph.query(revert_query, {
             "sha": sha,
             "action_id": action_id,
-            "function_name": req.function_name
+            "action_type": action_type,
+            "function_name": req.function_name,
+            "approver": req.approver,
+            "exit_code": exit_code,
+            "status": status_label,
         })
 
-        # Mark matching incident as resolved in FalkorDB
         try:
             tools.graph.query("""
             MATCH (i:Incident)
@@ -1018,27 +1102,34 @@ async def execute_code_revert(req: ExecuteRevertRequest) -> Dict[str, Any]:
         except Exception:
             pass
 
-        # Persist to episodic memory swarm
         mem.store_episode(
             incident_id=f"INC-CODE-{sha[:7]}",
             service_id=req.function_name,
             root_cause=f"Regression introduced in commit {sha}",
-            action_taken=f"Executed automated git revert on {sha} for function {req.function_name}",
+            action_taken=f"{action_type} on {sha} for function {req.function_name} (approved by {req.approver})",
             success=True,
-            notes=f"Auto-mitigation ticket {req.ticket_id or 'CODE-TICKET'} executed cleanly."
+            notes=f"Mitigation ticket {req.ticket_id or 'CODE-TICKET'} ({action_type})."
         )
 
         return {
             "status": "SUCCESS",
             "action_id": action_id,
+            "action_type": action_type,
             "commit_reverted": sha,
             "function_name": req.function_name,
-            "state": "REVERTED",
+            "approver": req.approver,
+            "verified_exit_code": exit_code,
+            "state": "REVERTED" if action_type == "GIT_REVERT" else "SIMULATED_REVERT",
             "falkordb_mutated": True,
-            "message": f"Successfully executed automated 1-click revert for commit {sha}. Graph state updated and episode stored in FalkorDB."
+            "message": f"Executed {action_type} for commit {sha} (approved by {req.approver})."
         }
+
+    try:
+        return await asyncio.to_thread(_run_revert)
+    except DirtyWorkingTreeError as dwe:
+        return {"status": "SAFETY_VIOLATION", "error": str(dwe), "falkordb_mutated": False}
     except Exception as e:
-        return {"status": "ERROR", "error": str(e)}
+        return {"status": "ERROR", "error": str(e), "falkordb_mutated": False}
 
 @app.get("/api/codebase/overview")
 async def get_codebase_overview(repo: Optional[str] = Query(default=None)) -> Dict[str, Any]:
@@ -1217,23 +1308,46 @@ class GitHubSimulateRequest(BaseModel):
     repo: Optional[str] = None
 
 @app.post("/api/github/webhook")
-async def receive_github_webhook(request: Request) -> Dict[str, Any]:
+async def receive_github_webhook(request: Request):
     """
     Receives and processes live GitHub Webhook events (push, pull_request, workflow_run).
-    Incrementally updates the target repository's FalkorDB graph and calculates blast radius.
+    Verifies X-Hub-Signature-256 HMAC when GITHUB_WEBHOOK_SECRET is configured.
     """
     try:
+        raw_body = await request.body()
+        webhook_secret = os.getenv("GITHUB_WEBHOOK_SECRET", "").strip()
+        signature_verified = False
+        if webhook_secret:
+            sig_header = request.headers.get("X-Hub-Signature-256", "").strip()
+            if not sig_header.startswith("sha256="):
+                return JSONResponse(
+                    status_code=401,
+                    content={"status": "UNAUTHORIZED", "error": "Missing or malformed X-Hub-Signature-256 header."},
+                )
+            expected_hex = hmac.new(webhook_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+            provided_hex = sig_header[len("sha256="):]
+            if not hmac.compare_digest(expected_hex, provided_hex):
+                return JSONResponse(
+                    status_code=401,
+                    content={"status": "UNAUTHORIZED", "error": "Invalid webhook HMAC signature."},
+                )
+            signature_verified = True
+
         event = request.headers.get("X-GitHub-Event", "push")
-        payload = await request.json()
+        payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
         repo_full = (payload.get("repository") or {}).get("full_name") or (payload.get("repository") or {}).get("name")
         watcher = _make_github_watcher(repo_full)
 
         if event == "push":
-            return await asyncio.to_thread(watcher.handle_push_event, payload)
+            res = await asyncio.to_thread(watcher.handle_push_event, payload)
         elif event in ["workflow_run", "check_run", "ci_failure"]:
-            return await asyncio.to_thread(watcher.handle_ci_failure_event, payload)
+            res = await asyncio.to_thread(watcher.handle_ci_failure_event, payload)
         else:
-            return {"status": "IGNORED", "event": event, "message": f"Event '{event}' acknowledged."}
+            res = {"status": "IGNORED", "event": event, "message": f"Event '{event}' acknowledged."}
+
+        if isinstance(res, dict):
+            res["signature_verified"] = signature_verified
+        return res
     except Exception as e:
         return {"status": "ERROR", "error": str(e)}
 
@@ -1299,9 +1413,10 @@ async def connect_github_account(req: GitHubConnectRequest) -> Dict[str, Any]:
     global ACTIVE_GITHUB_SESSION
     headers = {"User-Agent": "GraphOps-Autonomous-Engine/1.0"}
     
-    has_token = bool(req.token and req.token.strip())
+    token_val = (req.token or "").strip() or os.getenv("GITHUB_TOKEN", "").strip()
+    has_token = bool(token_val)
     if has_token:
-        headers["Authorization"] = f"Bearer {req.token.strip()}"
+        headers["Authorization"] = f"Bearer {token_val}"
         user_url = "https://api.github.com/user"
         repos_url = "https://api.github.com/user/repos?sort=updated&per_page=50"
     else:

@@ -209,15 +209,30 @@ class TestAPI(unittest.TestCase):
         mock_mem = MagicMock()
         mock_mem_cls.return_value = mock_mem
 
-        res = self.client.post("/api/codebase/execute-revert", json={
+        # Must reject when human_approved is False (ADR-009)
+        unapproved = self.client.post("/api/codebase/execute-revert", json={
             "commit_sha": "86e6fd7",
             "function_name": "calculate_function_blast_radius",
             "ticket_id": "TICKET-123"
+        })
+        self.assertEqual(unapproved.status_code, 403)
+        self.assertEqual(unapproved.json()["status"], "APPROVAL_REQUIRED")
+        self.assertFalse(unapproved.json()["falkordb_mutated"])
+
+        # Must succeed when human_approved=True
+        res = self.client.post("/api/codebase/execute-revert", json={
+            "commit_sha": "86e6fd7",
+            "function_name": "calculate_function_blast_radius",
+            "ticket_id": "TICKET-123",
+            "human_approved": True,
+            "approver": "Soyam",
+            "simulate_only": True
         })
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(data["status"], "SUCCESS")
         self.assertEqual(data["commit_reverted"], "86e6fd7")
+        self.assertEqual(data["action_type"], "SIMULATED_REVERT")
         self.assertTrue(data["falkordb_mutated"])
 
     @patch("src.api.CodebaseTools")
